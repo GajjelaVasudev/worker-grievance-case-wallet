@@ -22,6 +22,7 @@ import {
 } from "./api/client";
 import { ExtractionReviewSection } from "./components/ExtractionReviewSection";
 import { FieldProvenanceHint } from "./components/FieldProvenanceHint";
+import { ClarificationPanel } from "./components/ClarificationPanel";
 import { VoiceRecorderPanel } from "./components/VoiceRecorderPanel";
 import {
   collectLatestRejectedClaims,
@@ -570,7 +571,21 @@ function App() {
             </div>
           ) : (
             <>
-              <div className="rounded border border-slate-300 bg-white p-4 space-y-3">
+              <ClarificationPanel
+                capabilities={capabilities}
+                selectedCase={selectedCase}
+                onCaseUpdated={replaceCaseInList}
+                onProceedToReview={() => {
+                  document
+                    .getElementById("case-review-section")
+                    ?.scrollIntoView({ behavior: "smooth" });
+                }}
+              />
+
+              <div
+                id="case-review-section"
+                className="rounded border border-slate-300 bg-white p-4 space-y-3"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
                   <div>
                     <h2 className="text-lg font-semibold flex flex-wrap items-center gap-2">

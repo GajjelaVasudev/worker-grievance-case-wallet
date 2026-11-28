@@ -200,6 +200,46 @@ export interface VoiceRecording {
   created_at: string;
 }
 
+export interface ClarificationQuestion {
+  field: string;
+  label: string;
+  prompt: string;
+  input_type: "platform" | "number" | "text" | "textarea" | string;
+  question_type: "conflict" | "clarification_required" | "missing" | string;
+  necessity: "conflict" | "clarification_required" | "required_core" | "necessary" | "optional" | string;
+  optional: boolean;
+  reason: string | null;
+  conflict: ConflictSuggestion | null;
+}
+
+export interface ClarificationCompletedField {
+  field: string;
+  label: string;
+  value: unknown;
+  provenance: FieldProvenanceEntry | null;
+}
+
+export interface ClarificationPlan {
+  supported: boolean;
+  category: string;
+  case_status?: string;
+  message?: string;
+  questions: ClarificationQuestion[];
+  next_question: ClarificationQuestion | null;
+  completed_fields: ClarificationCompletedField[];
+  skipped_questions: ClarificationQuestion[];
+  optional_remaining: ClarificationQuestion[];
+  unresolved_conflicts: ConflictSuggestion[];
+}
+
+export interface ClarificationAnswerResponse {
+  status: "applied" | "conflict_detected" | string;
+  field?: string;
+  conflict?: ConflictSuggestion;
+  case: GrievanceCase;
+  clarification: ClarificationPlan;
+}
+
 export interface TimelineEvent {
   id: string;
   event_type: string;
@@ -494,6 +534,37 @@ export async function deleteVoiceRecording(
     `/api/cases/${caseId}/voice/${recordingId}`,
     { method: "DELETE" }
   );
+}
+
+export async function fetchClarificationPlan(
+  caseId: string,
+  skippedFields: string[] = []
+): Promise<ClarificationPlan> {
+  const qs =
+    skippedFields.length > 0 ? `?skipped=${encodeURIComponent(skippedFields.join(","))}` : "";
+  const data = await requestJson<{ clarification: ClarificationPlan }>(
+    `/api/cases/${caseId}/clarification${qs}`
+  );
+  return data.clarification;
+}
+
+export async function submitClarificationAnswer(
+  caseId: string,
+  payload: {
+    field_name: string;
+    answer_mode: "manual" | "voice";
+    manual_value?: string | number | null;
+    voice_recording_id?: string | null;
+    transcript_layer?: "worker_edited_transcript" | "raw_transcript";
+    source_quote?: string | null;
+    resolve_conflict?: boolean;
+  }
+): Promise<ClarificationAnswerResponse> {
+  return requestJson<ClarificationAnswerResponse>(`/api/cases/${caseId}/clarification/answer`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function appendMilestone(
