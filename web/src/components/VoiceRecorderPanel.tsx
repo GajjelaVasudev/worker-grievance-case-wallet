@@ -21,6 +21,7 @@ import {
   pickSupportedAudioMimeType,
   validateAudioBeforeUpload,
 } from "../voice/recordingHelpers";
+import type { MicCoordinator, MicOwner } from "../voice/micCoordinator";
 import { formatVoiceErrorMessage } from "../voice/voiceErrors";
 
 interface PendingClip {
@@ -34,6 +35,8 @@ interface PendingClip {
 interface VoiceRecorderPanelProps {
   capabilities: CapabilitiesResponse | null;
   selectedCase: GrievanceCase | null;
+  micCoordinator?: MicCoordinator;
+  activeMicOwner?: MicOwner;
   onEnsureDraftCase: () => Promise<GrievanceCase>;
   onCaseUpdated: (updated: GrievanceCase) => void;
   onClearGlobalMessages?: () => void;
@@ -92,6 +95,8 @@ function measureLocalAudioDuration(objectUrl: string): Promise<number | null> {
 export function VoiceRecorderPanel({
   capabilities,
   selectedCase,
+  micCoordinator,
+  activeMicOwner = "none",
   onEnsureDraftCase,
   onCaseUpdated,
   onClearGlobalMessages,
@@ -155,8 +160,9 @@ export function VoiceRecorderPanel({
         mediaRecorderRef.current.stop();
       }
       streamRef.current?.getTracks().forEach((t) => t.stop());
+      micCoordinator?.release("case_recorder");
     };
-  }, []);
+  }, [micCoordinator]);
 
   // Initialize transcript editor text when new transcripts arrive
   useEffect(() => {
@@ -185,6 +191,7 @@ export function VoiceRecorderPanel({
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     }
+    micCoordinator?.release("case_recorder");
   }
 
   async function startRecording() {
@@ -198,6 +205,14 @@ export function VoiceRecorderPanel({
         "Microphone recording is not supported in this browser or context. You can attach a supported audio file (<=10 MB, <=30s) below."
       );
       return;
+    }
+
+    if (micCoordinator) {
+      const lock = await micCoordinator.acquireForRecorder("case_recorder");
+      if (!lock.ok) {
+        setVoiceError(lock.reason);
+        return;
+      }
     }
 
     try {
@@ -571,8 +586,10 @@ export function VoiceRecorderPanel({
 
   return (
     <section
+      id="voice-recorder-section"
+      tabIndex={-1}
       aria-label="Voice Grievance Recording and Transcription"
-      className="rounded border border-slate-300 bg-white p-4 space-y-4"
+      className="rounded border border-slate-300 bg-white p-4 space-y-4 focus:outline-none focus:ring-2 focus:ring-indigo-500"
     >
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-200 pb-3">
         <div>
@@ -637,12 +654,19 @@ export function VoiceRecorderPanel({
           {recorderState !== "recording" ? (
             <button
               type="button"
+              data-testid="voice-start-recording-btn"
               onClick={startRecording}
-              disabled={!micSupported || uploading}
+              disabled={!micSupported || uploading || activeMicOwner === "clarification_recorder"}
               className="rounded bg-rose-700 hover:bg-rose-800 disabled:bg-slate-300 px-4 py-2 text-sm font-medium text-white flex items-center gap-2"
             >
               <span aria-hidden="true">🎤</span>
-              <span>Start Recording</span>
+              <span>
+                {activeMicOwner === "clarification_recorder"
+                  ? "Mic Busy (Clarification)"
+                  : activeMicOwner === "voice_nav"
+                  ? "Start Recording (Hands Off Voice Nav)"
+                  : "Start Recording"}
+              </span>
             </button>
           ) : (
             <button
