@@ -31,6 +31,7 @@ import {
   pickSupportedAudioMimeType,
   validateAudioBeforeUpload,
 } from "../voice/recordingHelpers";
+import type { MicCoordinator, MicOwner } from "../voice/micCoordinator";
 import { formatVoiceErrorMessage } from "../voice/voiceErrors";
 
 interface PendingAnswerClip {
@@ -43,6 +44,9 @@ interface PendingAnswerClip {
 interface ClarificationPanelProps {
   capabilities: CapabilitiesResponse | null;
   selectedCase: GrievanceCase;
+  micCoordinator?: MicCoordinator;
+  activeMicOwner?: MicOwner;
+  repeatQuestionTrigger?: number;
   onCaseUpdated: (updated: GrievanceCase) => void;
   onProceedToReview?: () => void;
 }
@@ -58,6 +62,9 @@ const PLATFORMS: Array<{ value: PlatformName; label: string }> = [
 export function ClarificationPanel({
   capabilities,
   selectedCase,
+  micCoordinator,
+  activeMicOwner = "none",
+  repeatQuestionTrigger = 0,
   onCaseUpdated,
   onProceedToReview,
 }: ClarificationPanelProps) {
@@ -77,6 +84,8 @@ export function ClarificationPanel({
   const [submitting, setSubmitting] = useState(false);
   const [panelError, setPanelError] = useState<string | null>(null);
   const [panelStatus, setPanelStatus] = useState<string | null>(null);
+  const [repeatedAnnouncement, setRepeatedAnnouncement] = useState<string | null>(null);
+  const [speakRepeatedAloud, setSpeakRepeatedAloud] = useState(false);
   const [pendingConflict, setPendingConflict] = useState<{
     conflict: ConflictSuggestion;
     retryPayload: Parameters<typeof submitClarificationAnswer>[1];
@@ -155,10 +164,35 @@ export function ClarificationPanel({
         mediaRecorderRef.current.stop();
       }
       streamRef.current?.getTracks().forEach((t) => t.stop());
+      micCoordinator?.release("clarification_recorder");
     };
-  }, []);
+  }, [micCoordinator]);
 
   const activeQuestion = pickActiveClarificationQuestion(plan, focusedField);
+
+  // Visual & ARIA live announcement for "Repeat the question" (optional TTS never touches mic ownership)
+  useEffect(() => {
+    if (!repeatQuestionTrigger || repeatQuestionTrigger <= 0) return;
+    if (selectedCase.status === "draft" && activeQuestion) {
+      setWizardOpen(true);
+      setRepeatedAnnouncement(`Current question (${activeQuestion.label}): ${activeQuestion.prompt}`);
+      if (
+        speakRepeatedAloud &&
+        typeof window !== "undefined" &&
+        "speechSynthesis" in window &&
+        typeof SpeechSynthesisUtterance !== "undefined"
+      ) {
+        try {
+          window.speechSynthesis.cancel();
+          window.speechSynthesis.speak(new SpeechSynthesisUtterance(activeQuestion.prompt));
+        } catch {
+          // visual/ARIA announcement remains primary
+        }
+      }
+    } else {
+      setRepeatedAnnouncement("No active clarification question to repeat.");
+    }
+  }, [repeatQuestionTrigger]);
 
   // Sync manual input default when active question changes
   useEffect(() => {
@@ -179,6 +213,7 @@ export function ClarificationPanel({
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
+    micCoordinator?.release("clarification_recorder");
     setRecState("idle");
     setElapsedSec(0);
     setStoppedAtLimit(false);
@@ -198,6 +233,14 @@ export function ClarificationPanel({
     if (!micSupported) {
       setPanelError("Browser microphone recording is unsupported here. Attach an audio file or type a manual answer.");
       return;
+    }
+
+    if (micCoordinator) {
+      const lock = await micCoordinator.acquireForRecorder("clarification_recorder");
+      if (!lock.ok) {
+        setPanelError(lock.reason);
+        return;
+      }
     }
 
     try {
@@ -228,6 +271,7 @@ export function ClarificationPanel({
         }
         streamRef.current?.getTracks().forEach((t) => t.stop());
         streamRef.current = null;
+        micCoordinator?.release("clarification_recorder");
 
         const resolvedMime =
           recorder.mimeType || picked.mimeType || chunksRef.current[0]?.type || "audio/webm";
@@ -265,6 +309,7 @@ export function ClarificationPanel({
         }
       }, 200);
     } catch (err: unknown) {
+      micCoordinator?.release("clarification_recorder");
       setRecState("idle");
       setPanelError(formatVoiceErrorMessage(err, "mic"));
     }
@@ -452,9 +497,11 @@ export function ClarificationPanel({
 
   return (
     <section
+      id="clarification-section"
+      tabIndex={-1}
       aria-label="Conversational Clarification Engine"
       data-testid="clarification-panel"
-      className="rounded border border-indigo-300 bg-white p-4 space-y-3"
+      className="rounded border border-indigo-300 bg-white p-4 space-y-3 focus:outline-none focus:ring-2 focus:ring-indigo-500"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
         <div>
@@ -499,6 +546,27 @@ export function ClarificationPanel({
       {panelStatus && (
         <div role="status" className="rounded border border-emerald-300 bg-emerald-50 p-2 text-xs text-emerald-900">
           {panelStatus}
+        </div>
+      )}
+
+      {repeatedAnnouncement && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="repeated-question-announcement"
+          className="rounded border border-indigo-300 bg-indigo-50 p-2 text-xs text-indigo-950 flex flex-wrap items-center justify-between gap-2"
+        >
+          <span>
+            <strong>Question Repeated:</strong> {repeatedAnnouncement}
+          </span>
+          <label className="inline-flex items-center gap-1 text-[11px] text-indigo-900 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={speakRepeatedAloud}
+              onChange={(e) => setSpeakRepeatedAloud(e.target.checked)}
+            />
+            <span>Speak aloud (optional browser TTS)</span>
+          </label>
         </div>
       )}
 
@@ -690,10 +758,12 @@ export function ClarificationPanel({
                         <button
                           type="button"
                           onClick={startVoiceAnswerRecording}
-                          disabled={!micSupported || uploadingAnswer}
+                          disabled={!micSupported || uploadingAnswer || activeMicOwner === "case_recorder"}
                           className="rounded bg-rose-700 hover:bg-rose-800 disabled:bg-slate-300 px-3 py-1.5 font-medium text-white"
                         >
-                          Record Voice Answer
+                          {activeMicOwner === "case_recorder"
+                            ? "Mic Busy (Main Recorder)"
+                            : "Record Voice Answer"}
                         </button>
                       ) : (
                         <button
