@@ -6,6 +6,7 @@ from pathlib import Path
 from fastapi import FastAPI
 
 from app.api.cases import router as cases_router
+from app.api.clarification import router as clarification_router
 from app.api.health import router as health_router
 from app.api.voice import router as voice_router
 from app.core.config import get_settings
@@ -38,3 +39,4 @@ app = FastAPI(
 app.include_router(health_router)
 app.include_router(cases_router)
 app.include_router(voice_router)
+app.include_router(clarification_router)

@@ -39,3 +39,15 @@ class ExtractDraftRequest(BaseModel):
     consent_granted: bool
     transcript_approved_by_worker: bool
     transcript_layer: Literal["worker_edited_transcript", "raw_transcript"] = "worker_edited_transcript"
+
+
+class ClarificationAnswerRequest(BaseModel):
+    """Manual or voice-backed worker answer for one clarification question."""
+
+    field_name: str = Field(min_length=1, max_length=64)
+    answer_mode: Literal["manual", "voice"]
+    manual_value: str | float | int | None = None
+    voice_recording_id: str | None = None
+    transcript_layer: Literal["worker_edited_transcript", "raw_transcript"] = "worker_edited_transcript"
+    source_quote: str | None = None
+    resolve_conflict: bool = False
