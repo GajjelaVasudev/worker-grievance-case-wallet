@@ -70,3 +70,75 @@ export function necessityBadgeLabel(necessity: string): { text: string; tone: st
       return { text: "Optional Detail", tone: "bg-slate-200 text-slate-800" };
   }
 }
+
+export function pushAnsweredField(answeredHistory: string[], fieldName: string): string[] {
+  const withoutExisting = answeredHistory.filter((item) => item !== fieldName);
+  return [...withoutExisting, fieldName];
+}
+
+export function popLastAnsweredField(
+  answeredHistory: string[],
+  completedFields: Array<{ field: string }> = []
+): { nextHistory: string[]; targetField: string | null } {
+  if (answeredHistory.length > 0) {
+    return {
+      nextHistory: answeredHistory.slice(0, -1),
+      targetField: answeredHistory[answeredHistory.length - 1],
+    };
+  }
+  if (completedFields.length > 0) {
+    return {
+      nextHistory: [],
+      targetField: completedFields[completedFields.length - 1].field,
+    };
+  }
+  return { nextHistory: [], targetField: null };
+}
+
+export function hasUnsavedClarificationWork(params: {
+  manualInput: string;
+  recState: "idle" | "recording" | "stopped";
+  hasPendingClip: boolean;
+  hasUploadedUnappliedRecording: boolean;
+  voiceEditDraft: string;
+  savedVoiceTranscript: string;
+  hasPendingConflict: boolean;
+}): { hasUnsaved: boolean; reason: string | null } {
+  if (params.recState === "recording") {
+    return {
+      hasUnsaved: true,
+      reason: "A clarification voice recording is currently in progress. Stop recording first.",
+    };
+  }
+  if (params.hasPendingClip) {
+    return {
+      hasUnsaved: true,
+      reason: "You have a recorded answer preview that has not been uploaded or discarded yet.",
+    };
+  }
+  if (params.hasUploadedUnappliedRecording) {
+    return {
+      hasUnsaved: true,
+      reason: "You uploaded a voice answer recording that has not been applied to this question yet.",
+    };
+  }
+  if (params.voiceEditDraft.trim() !== params.savedVoiceTranscript.trim() && params.voiceEditDraft.trim().length > 0) {
+    return {
+      hasUnsaved: true,
+      reason: "You have unsaved transcript edits for this question.",
+    };
+  }
+  if (params.manualInput.trim().length > 0) {
+    return {
+      hasUnsaved: true,
+      reason: "You typed an answer that has not been saved yet.",
+    };
+  }
+  if (params.hasPendingConflict) {
+    return {
+      hasUnsaved: true,
+      reason: "A conflict choice is awaiting your selection for this question.",
+    };
+  }
+  return { hasUnsaved: false, reason: null };
+}
