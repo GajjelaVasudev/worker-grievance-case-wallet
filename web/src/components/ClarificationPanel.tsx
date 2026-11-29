@@ -1,4 +1,4 @@
-import { ChangeEvent, useEffect, useRef, useState } from "react";
+import { ChangeEvent, forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import {
   ApiError,
   CapabilitiesResponse,
@@ -17,8 +17,11 @@ import {
 import {
   addSkippedField,
   formatAnswerSourceLabel,
+  hasUnsavedClarificationWork,
   necessityBadgeLabel,
   pickActiveClarificationQuestion,
+  popLastAnsweredField,
+  pushAnsweredField,
   removeSkippedField,
 } from "../voice/clarificationHelpers";
 import {
@@ -34,11 +37,34 @@ import {
 import type { MicCoordinator, MicOwner } from "../voice/micCoordinator";
 import { formatVoiceErrorMessage } from "../voice/voiceErrors";
 
+export interface ClarificationPanelHandle {
+  startAnswerRecording: () => Promise<boolean>;
+  skipCurrentQuestion: (isUnknownAlias?: boolean) => void;
+  changePreviousAnswer: () => void;
+  finishAnswering: () => void;
+  dismissUnsavedPrompt: () => boolean;
+  getUnsavedReason: () => string | null;
+  getRecordingEligibility: () => {
+    open: boolean;
+    hasQuestion: boolean;
+    questionLabel: string | null;
+    isConflict: boolean;
+    busy: boolean;
+  };
+}
+
 interface PendingAnswerClip {
   blob: Blob;
   url: string;
   filename: string;
   durationSec: number | null;
+}
+
+interface PendingDiscardConfirm {
+  action: "skip" | "change_previous" | "finish" | "revisit" | "previous_nav";
+  targetField?: string;
+  isUnknownAlias?: boolean;
+  reason: string;
 }
 
 interface ClarificationPanelProps {
@@ -59,28 +85,35 @@ const PLATFORMS: Array<{ value: PlatformName; label: string }> = [
   { value: "other", label: "Other" },
 ];
 
-export function ClarificationPanel({
-  capabilities,
-  selectedCase,
-  micCoordinator,
-  activeMicOwner = "none",
-  repeatQuestionTrigger = 0,
-  onCaseUpdated,
-  onProceedToReview,
-}: ClarificationPanelProps) {
-  const maxUploadMb = capabilities?.max_upload_mb ?? DEFAULT_MAX_UPLOAD_MB;
-  const maxDurationSeconds = capabilities?.max_audio_duration_seconds ?? DEFAULT_MAX_DURATION_SECONDS;
-  const asrConfigured = Boolean(capabilities?.asr.configured);
-  const micSupported = isBrowserRecordingSupported();
+export const ClarificationPanel = forwardRef<ClarificationPanelHandle, ClarificationPanelProps>(
+  function ClarificationPanel(
+    {
+      capabilities,
+      selectedCase,
+      micCoordinator,
+      activeMicOwner = "none",
+      repeatQuestionTrigger = 0,
+      onCaseUpdated,
+      onProceedToReview,
+    },
+    ref
+  ) {
+    const maxUploadMb = capabilities?.max_upload_mb ?? DEFAULT_MAX_UPLOAD_MB;
+    const maxDurationSeconds = capabilities?.max_audio_duration_seconds ?? DEFAULT_MAX_DURATION_SECONDS;
+    const asrConfigured = Boolean(capabilities?.asr.configured);
+    const micSupported = isBrowserRecordingSupported();
 
-  const [plan, setPlan] = useState<ClarificationPlan | null>(null);
-  const [loadingPlan, setLoadingPlan] = useState(false);
-  const [wizardOpen, setWizardOpen] = useState(true);
-  const [skippedFields, setSkippedFields] = useState<string[]>([]);
-  const [focusedField, setFocusedField] = useState<string | null>(null);
-  const [historyFields, setHistoryFields] = useState<string[]>([]);
-  const [answerMode, setAnswerMode] = useState<"manual" | "voice">("manual");
-  const [manualInput, setManualInput] = useState("");
+    const [plan, setPlan] = useState<ClarificationPlan | null>(null);
+    const [loadingPlan, setLoadingPlan] = useState(false);
+    const [wizardOpen, setWizardOpen] = useState(true);
+    const [skippedFields, setSkippedFields] = useState<string[]>([]);
+    const [focusedField, setFocusedField] = useState<string | null>(null);
+    const [historyFields, setHistoryFields] = useState<string[]>([]);
+    // Previously answered fields tracked strictly separately from skipped fields.
+    const [answeredFieldsHistory, setAnsweredFieldsHistory] = useState<string[]>([]);
+    const [pendingDiscardConfirm, setPendingDiscardConfirm] = useState<PendingDiscardConfirm | null>(null);
+    const [answerMode, setAnswerMode] = useState<"manual" | "voice">("manual");
+    const [manualInput, setManualInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [panelError, setPanelError] = useState<string | null>(null);
   const [panelStatus, setPanelStatus] = useState<string | null>(null);
@@ -124,6 +157,8 @@ export function ClarificationPanel({
     setSkippedFields([]);
     setFocusedField(null);
     setHistoryFields([]);
+    setAnsweredFieldsHistory([]);
+    setPendingDiscardConfirm(null);
     setPendingConflict(null);
     setPanelError(null);
     setPanelStatus(null);
@@ -225,21 +260,26 @@ export function ClarificationPanel({
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
-  async function startVoiceAnswerRecording() {
+  async function startVoiceAnswerRecording(): Promise<boolean> {
     setPanelError(null);
     setPanelStatus(null);
     setStoppedAtLimit(false);
 
+    if (recState === "recording" || uploadingAnswer) {
+      setPanelError("A clarification voice answer is already recording or uploading.");
+      return false;
+    }
+
     if (!micSupported) {
       setPanelError("Browser microphone recording is unsupported here. Attach an audio file or type a manual answer.");
-      return;
+      return false;
     }
 
     if (micCoordinator) {
       const lock = await micCoordinator.acquireForRecorder("clarification_recorder");
       if (!lock.ok) {
         setPanelError(lock.reason);
-        return;
+        return false;
       }
     }
 
@@ -308,10 +348,16 @@ export function ClarificationPanel({
           recorder.stop();
         }
       }, 200);
+      return true;
     } catch (err: unknown) {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+      }
       micCoordinator?.release("clarification_recorder");
       setRecState("idle");
       setPanelError(formatVoiceErrorMessage(err, "mic"));
+      return false;
     }
   }
 
@@ -438,7 +484,9 @@ export function ClarificationPanel({
       onCaseUpdated(res.case);
       setPlan(res.clarification);
       setPendingConflict(null);
+      setPendingDiscardConfirm(null);
       setHistoryFields((prev) => (prev.includes(payload.field_name) ? prev : [...prev, payload.field_name]));
+      setAnsweredFieldsHistory((prev) => pushAnsweredField(prev, payload.field_name));
       setSkippedFields((prev) => removeSkippedField(prev, payload.field_name));
       setFocusedField(null);
       setManualInput("");
@@ -451,18 +499,38 @@ export function ClarificationPanel({
     }
   }
 
-  function handleSkipCurrentQuestion() {
+  function currentUnsavedCheck() {
+    const savedTranscript =
+      uploadedAnswerRec?.worker_edited_transcript ?? uploadedAnswerRec?.raw_transcript ?? "";
+    return hasUnsavedClarificationWork({
+      manualInput,
+      recState,
+      hasPendingClip: pendingClip !== null,
+      hasUploadedUnappliedRecording: uploadedAnswerRec !== null,
+      voiceEditDraft,
+      savedVoiceTranscript: savedTranscript,
+      hasPendingConflict: pendingConflict !== null,
+    });
+  }
+
+  function executeSkipNow(isUnknownAlias = false) {
     if (!activeQuestion) return;
     setPanelError(null);
     setPendingConflict(null);
+    setPendingDiscardConfirm(null);
     setHistoryFields((prev) => (prev.includes(activeQuestion.field) ? prev : [...prev, activeQuestion.field]));
     setSkippedFields((prev) => addSkippedField(prev, activeQuestion.field));
     setFocusedField(null);
+    setManualInput("");
     resetVoiceAnswerState();
-    setPanelStatus(`Skipped '${activeQuestion.label}'. You can answer it later or proceed to confirmation.`);
+    setPanelStatus(
+      isUnknownAlias
+        ? `Marked '${activeQuestion.label}' as skipped for now. You can answer it later if needed.`
+        : `Skipped '${activeQuestion.label}'. You can answer it later or proceed to confirmation.`
+    );
   }
 
-  function handleReviewPreviousQuestion() {
+  function executePreviousNavNow() {
     if (historyFields.length === 0) return;
     const prevField = historyFields[historyFields.length - 1];
     setHistoryFields((prev) => prev.slice(0, -1));
@@ -471,15 +539,156 @@ export function ClarificationPanel({
     setWizardOpen(true);
     setPanelError(null);
     setPendingConflict(null);
+    setPendingDiscardConfirm(null);
+    setManualInput("");
+    resetVoiceAnswerState();
   }
 
-  function handleRevisitField(field: string) {
+  function executeChangePreviousAnswerNow() {
+    const popped = popLastAnsweredField(answeredFieldsHistory, plan?.completed_fields ?? []);
+    if (!popped.targetField) {
+      setPanelStatus("No previously answered question yet to change.");
+      return;
+    }
+    setAnsweredFieldsHistory(popped.nextHistory);
+    setSkippedFields((prev) => removeSkippedField(prev, popped.targetField!));
+    setFocusedField(popped.targetField);
+    setWizardOpen(true);
+    setPanelError(null);
+    setPendingConflict(null);
+    setPendingDiscardConfirm(null);
+    setManualInput("");
+    resetVoiceAnswerState();
+    setPanelStatus(`Opened previously answered field '${popped.targetField}' for review or editing.`);
+  }
+
+  function executeFinishAnsweringNow() {
+    setPendingDiscardConfirm(null);
+    setPendingConflict(null);
+    setManualInput("");
+    resetVoiceAnswerState();
+    setWizardOpen(false);
+    setPanelStatus("Clarification paused cleanly. Review your summary below before confirming.");
+  }
+
+  function executeRevisitFieldNow(field: string) {
+    setPendingDiscardConfirm(null);
     setSkippedFields((prev) => removeSkippedField(prev, field));
     setFocusedField(field);
     setWizardOpen(true);
     setPanelError(null);
     setPendingConflict(null);
+    setManualInput("");
+    resetVoiceAnswerState();
   }
+
+  function handleSkipCurrentQuestion(isUnknownAlias = false) {
+    if (!activeQuestion) {
+      setPanelStatus("No active clarification question to skip.");
+      return;
+    }
+    const unsaved = currentUnsavedCheck();
+    if (unsaved.hasUnsaved) {
+      setPendingDiscardConfirm({
+        action: "skip",
+        isUnknownAlias,
+        reason: unsaved.reason ?? "You have unsaved input on this question.",
+      });
+      return;
+    }
+    executeSkipNow(isUnknownAlias);
+  }
+
+  function handleReviewPreviousQuestion() {
+    if (historyFields.length === 0) return;
+    const unsaved = currentUnsavedCheck();
+    if (unsaved.hasUnsaved) {
+      setPendingDiscardConfirm({
+        action: "previous_nav",
+        reason: unsaved.reason ?? "You have unsaved input on this question.",
+      });
+      return;
+    }
+    executePreviousNavNow();
+  }
+
+  function handleChangePreviousAnswer() {
+    const unsaved = currentUnsavedCheck();
+    if (unsaved.hasUnsaved) {
+      setPendingDiscardConfirm({
+        action: "change_previous",
+        reason: unsaved.reason ?? "You have unsaved input on this question.",
+      });
+      return;
+    }
+    executeChangePreviousAnswerNow();
+  }
+
+  function handleFinishAnswering() {
+    const unsaved = currentUnsavedCheck();
+    if (unsaved.hasUnsaved) {
+      setPendingDiscardConfirm({
+        action: "finish",
+        reason: unsaved.reason ?? "You have unsaved input on this question.",
+      });
+      return;
+    }
+    executeFinishAnsweringNow();
+  }
+
+  function handleRevisitField(field: string) {
+    const unsaved = currentUnsavedCheck();
+    if (unsaved.hasUnsaved) {
+      setPendingDiscardConfirm({
+        action: "revisit",
+        targetField: field,
+        reason: unsaved.reason ?? "You have unsaved input on this question.",
+      });
+      return;
+    }
+    executeRevisitFieldNow(field);
+  }
+
+  function handleConfirmDiscardAndProceed() {
+    if (!pendingDiscardConfirm) return;
+    const pending = pendingDiscardConfirm;
+    if (pending.action === "skip") executeSkipNow(Boolean(pending.isUnknownAlias));
+    else if (pending.action === "previous_nav") executePreviousNavNow();
+    else if (pending.action === "change_previous") executeChangePreviousAnswerNow();
+    else if (pending.action === "finish") executeFinishAnsweringNow();
+    else if (pending.action === "revisit" && pending.targetField) executeRevisitFieldNow(pending.targetField);
+  }
+
+  useImperativeHandle(ref, () => ({
+    startAnswerRecording: async () => {
+      if (selectedCase.status !== "draft" || !wizardOpen || !activeQuestion) {
+        setPanelError("Open an active clarification question first before recording a clarification answer.");
+        return false;
+      }
+      if (activeQuestion.question_type === "conflict") {
+        setPanelError("Resolve the conflict below by clicking one of the option buttons.");
+        return false;
+      }
+      setAnswerMode("voice");
+      return startVoiceAnswerRecording();
+    },
+    skipCurrentQuestion: (isUnknownAlias = false) => handleSkipCurrentQuestion(isUnknownAlias),
+    changePreviousAnswer: () => handleChangePreviousAnswer(),
+    finishAnswering: () => handleFinishAnswering(),
+    dismissUnsavedPrompt: () => {
+      if (!pendingDiscardConfirm) return false;
+      setPendingDiscardConfirm(null);
+      return true;
+    },
+    getUnsavedReason: () => currentUnsavedCheck().reason,
+    getRecordingEligibility: () => ({
+      open: wizardOpen && selectedCase.status === "draft",
+      hasQuestion: Boolean(activeQuestion),
+      questionLabel: activeQuestion?.label ?? null,
+      isConflict: activeQuestion?.question_type === "conflict",
+      busy: recState === "recording" || uploadingAnswer,
+    }),
+  }));
 
   if (plan && !plan.supported) {
     return (
@@ -517,7 +726,7 @@ export function ClarificationPanel({
           {wizardOpen ? (
             <button
               type="button"
-              onClick={() => setWizardOpen(false)}
+              onClick={handleFinishAnswering}
               className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-800"
             >
               Stop Clarification &amp; Review Case
@@ -536,6 +745,34 @@ export function ClarificationPanel({
           )}
         </div>
       </div>
+
+      {pendingDiscardConfirm && (
+        <div
+          role="alertdialog"
+          aria-label="Unsaved Clarification Input Protection"
+          data-testid="clarification-unsaved-warning"
+          className="rounded border-2 border-amber-400 bg-amber-50 p-3 space-y-2 text-xs text-amber-950"
+        >
+          <div className="font-semibold">Unsaved clarification work on this question</div>
+          <p>{pendingDiscardConfirm.reason}</p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setPendingDiscardConfirm(null)}
+              className="rounded bg-stone-900 px-3 py-1 font-medium text-white"
+            >
+              Keep Editing
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmDiscardAndProceed}
+              className="rounded border border-amber-600 bg-white px-3 py-1 font-medium text-amber-950"
+            >
+              Discard Unsaved Answer &amp; Continue
+            </button>
+          </div>
+        </div>
+      )}
 
       {panelError && (
         <div role="alert" className="rounded border border-red-300 bg-red-50 p-2 text-xs text-red-900">
@@ -647,7 +884,7 @@ export function ClarificationPanel({
                 </button>
                 <button
                   type="button"
-                  onClick={handleSkipCurrentQuestion}
+                  onClick={() => handleSkipCurrentQuestion(false)}
                   className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800"
                 >
                   Keep Current &amp; Next
@@ -1016,7 +1253,7 @@ export function ClarificationPanel({
               <button
                 type="button"
                 disabled={submitting}
-                onClick={handleSkipCurrentQuestion}
+                onClick={() => handleSkipCurrentQuestion(false)}
                 className="rounded border border-slate-300 bg-white px-2.5 py-1"
               >
                 Skip Question
@@ -1158,4 +1395,4 @@ export function ClarificationPanel({
       )}
     </section>
   );
-}
+});

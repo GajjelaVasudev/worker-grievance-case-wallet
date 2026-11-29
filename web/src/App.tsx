@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   amendConfirmedCase,
   appendMilestone,
@@ -24,9 +24,9 @@ import {
 } from "./api/client";
 import { ExtractionReviewSection } from "./components/ExtractionReviewSection";
 import { FieldProvenanceHint } from "./components/FieldProvenanceHint";
-import { ClarificationPanel } from "./components/ClarificationPanel";
-import { VoiceNavigationBar } from "./components/VoiceNavigationBar";
-import { VoiceRecorderPanel } from "./components/VoiceRecorderPanel";
+import { ClarificationPanel, type ClarificationPanelHandle } from "./components/ClarificationPanel";
+import { VoiceNavigationBar, type VoiceNavigationBarHandle } from "./components/VoiceNavigationBar";
+import { VoiceRecorderPanel, type VoiceRecorderPanelHandle } from "./components/VoiceRecorderPanel";
 import {
   collectLatestRejectedClaims,
   markFieldAsWorkerEdited,
@@ -35,7 +35,13 @@ import {
   sanitizeProvenanceMap,
 } from "./voice/extractionHelpers";
 import { createMicCoordinator, type MicOwner } from "./voice/micCoordinator";
-import type { VoiceCommandDefinition } from "./voice/voiceCommands";
+import { normalizeSpeechCommand, type VoiceCommandDefinition } from "./voice/voiceCommands";
+import { deriveOnboardingScreenContext } from "./voice/voiceOnboarding";
+import {
+  selectRecordingContext,
+  summarizeMissingCaseInformation,
+  summarizeMissingEvidence,
+} from "./voice/voiceWorkflowHelpers";
 
 function emptyDetails(platform: PlatformName): PaymentDiscrepancyDetails {
   return {
@@ -126,17 +132,26 @@ function App() {
 
   // Opt-In Voice Navigation, App Screen History, and Shared Microphone Coordinator
   const micCoordinator = useMemo(() => createMicCoordinator(), []);
+  const voiceNavRef = useRef<VoiceNavigationBarHandle | null>(null);
+  const voiceRecorderRef = useRef<VoiceRecorderPanelHandle | null>(null);
+  const clarificationRef = useRef<ClarificationPanelHandle | null>(null);
   const [activeMicOwner, setActiveMicOwner] = useState<MicOwner>("none");
   const [currentSectionId, setCurrentSectionId] = useState<string>("voice-recorder-section");
   const [navHistory, setNavHistory] = useState<Array<{ caseId: string | null; sectionId: string }>>([]);
   const [repeatQuestionTrigger, setRepeatQuestionTrigger] = useState(0);
+  const [highlightMissingEvidence, setHighlightMissingEvidence] = useState(false);
   const [pendingSensitiveAction, setPendingSensitiveAction] = useState<
     | { type: "confirm_case_details"; caseId: string; caseCode: string }
     | { type: "delete_recording"; caseId: string; caseCode: string; recording: VoiceRecording }
+    | { type: "delete_case"; caseId: string; caseCode: string }
     | null
   >(null);
 
   const selectedCase = cases.find((item) => item.id === selectedCaseId) ?? null;
+  const screenContext = deriveOnboardingScreenContext({
+    hasSelectedCase: Boolean(selectedCase),
+    currentSectionId,
+  });
 
   useEffect(() => {
     return micCoordinator.subscribe((owner) => {
@@ -456,20 +471,78 @@ function App() {
     if (selectedCaseId !== nextCaseId || currentSectionId !== nextSectionId) {
       setNavHistory((prev) => [...prev, { caseId: selectedCaseId, sectionId: currentSectionId }]);
     }
+    if (selectedCaseId !== nextCaseId || nextSectionId !== "evidence-checklist-section") {
+      setHighlightMissingEvidence(false);
+    }
     setSelectedCaseId(nextCaseId);
     setCurrentSectionId(nextSectionId);
     focusSection(nextSectionId);
   }
 
-  function handleVoiceCommand(command: VoiceCommandDefinition) {
+  function focusEditableField(caseData: GrievanceCase, fieldElementId: string, label: string) {
+    if (selectedCase?.id !== caseData.id || currentSectionId !== "case-review-section") {
+      navigateToScreen(caseData.id, "case-review-section");
+    }
+    focusSection(fieldElementId);
+    if (caseData.status !== "draft") {
+      setStatusMessage(
+        `Focused ${label}. Because ${caseData.case_code} is already confirmed, saving changes requires entering an amendment reason below and clicking "Amend Confirmed Case".`
+      );
+    } else {
+      setStatusMessage(`Focused ${label} on ${caseData.case_code}. Update it manually and click Save Draft.`);
+    }
+  }
+
+  async function handleVoiceCommand(command: VoiceCommandDefinition, spokenPhrase?: string) {
     setError(null);
     const activeOrFirst = selectedCase ?? cases[0] ?? null;
 
     switch (command.id) {
-      case "start_new_complaint":
-        navigateToScreen(null, "voice-recorder-section");
-        setStatusMessage("Ready to start a new complaint. Click Start Recording when ready.");
+      case "go_home":
+        navigateToScreen(selectedCase?.id ?? null, "home-section");
+        setStatusMessage("Returned to the home overview.");
         return;
+
+      case "show_cases":
+        navigateToScreen(selectedCase?.id ?? null, "cases-list-section");
+        setStatusMessage(
+          cases.length === 0
+            ? "Your case wallet is empty. Say \"Start a new complaint\" or click Start Recording to begin."
+            : `Showing your ${cases.length} local wallet ${cases.length === 1 ? "case" : "cases"}.`
+        );
+        return;
+
+      case "open_latest_case": {
+        if (cases.length === 0) {
+          setStatusMessage(
+            "No cases exist in your wallet yet. Say \"Start a new complaint\" or click Start Recording to create one."
+          );
+          return;
+        }
+        const unsaved = clarificationRef.current?.getUnsavedReason();
+        if (selectedCase && selectedCase.id !== cases[0].id && unsaved) {
+          setError(`${unsaved} Save or discard your current clarification work before switching cases.`);
+          return;
+        }
+        navigateToScreen(cases[0].id, "case-review-section");
+        setStatusMessage(`Opened latest case ${cases[0].case_code}.`);
+        return;
+      }
+
+      case "start_new_complaint": {
+        if (voiceRecorderRef.current?.isBusy()) {
+          setError("Stop the active recording or wait for upload to finish before starting a new complaint.");
+          return;
+        }
+        const unsavedClarification = selectedCase ? clarificationRef.current?.getUnsavedReason() : null;
+        if (unsavedClarification) {
+          setError(`${unsavedClarification} Finish or discard it before starting a new complaint.`);
+          return;
+        }
+        navigateToScreen(null, "voice-recorder-section");
+        setStatusMessage("Ready to start a new complaint. Say \"Start recording\" or click Start Recording.");
+        return;
+      }
 
       case "go_back": {
         if (navHistory.length === 0) {
@@ -477,6 +550,14 @@ function App() {
           return;
         }
         const prev = navHistory[navHistory.length - 1];
+        const unsavedClarification =
+          selectedCase && prev.caseId !== selectedCase.id
+            ? clarificationRef.current?.getUnsavedReason()
+            : null;
+        if (unsavedClarification) {
+          setError(`${unsavedClarification} Finish or discard it before leaving this case.`);
+          return;
+        }
         setNavHistory((list) => list.slice(0, -1));
         setSelectedCaseId(prev.caseId);
         setCurrentSectionId(prev.sectionId);
@@ -484,6 +565,73 @@ function App() {
         setStatusMessage("Returned to previous screen.");
         return;
       }
+
+      case "help_me":
+        voiceNavRef.current?.openHelp();
+        return;
+
+      case "start_recording": {
+        const clarifState = clarificationRef.current?.getRecordingEligibility();
+        const decision = selectRecordingContext({
+          hasSelectedCase: Boolean(selectedCase),
+          caseCode: selectedCase?.case_code ?? null,
+          caseStatus: selectedCase?.status ?? null,
+          currentSectionId,
+          clarificationOpen: clarifState?.open ?? false,
+          clarificationHasActiveQuestion: clarifState?.hasQuestion ?? false,
+          clarificationQuestionLabel: clarifState?.questionLabel ?? null,
+          clarificationQuestionIsConflict: clarifState?.isConflict ?? false,
+          activeMicOwner,
+          caseRecorderBusy: voiceRecorderRef.current?.isBusy() ?? false,
+          clarificationRecorderBusy: clarifState?.busy ?? false,
+        });
+
+        if (decision.target === "blocked") {
+          setError(decision.reason);
+          voiceNavRef.current?.reportFeedback("mic_error", decision.reason);
+          return;
+        }
+
+        if (decision.target === "clarification_recorder") {
+          focusSection("clarification-section");
+          const started = await clarificationRef.current?.startAnswerRecording();
+          if (started) {
+            setStatusMessage(decision.announcement);
+          } else {
+            voiceNavRef.current?.reportFeedback(
+              "mic_error",
+              "Could not start clarification recording. You can still type your answer or use the manual button."
+            );
+          }
+          return;
+        }
+
+        focusSection("voice-recorder-section");
+        const started = await voiceRecorderRef.current?.startRecording();
+        if (started) {
+          setStatusMessage(decision.announcement);
+        } else {
+          voiceNavRef.current?.reportFeedback(
+            "mic_error",
+            "Could not start voice recording. Check microphone release or click Start Recording manually."
+          );
+        }
+        return;
+      }
+
+      case "show_recordings":
+        if (!activeOrFirst) {
+          navigateToScreen(null, "voice-recorder-section");
+          setStatusMessage("No case is open yet. Record or create a draft case first.");
+          return;
+        }
+        navigateToScreen(activeOrFirst.id, "saved-recordings-section");
+        setStatusMessage(
+          activeOrFirst.voice_recordings.length === 0
+            ? `${activeOrFirst.case_code} has no saved recordings yet.`
+            : `Showing ${activeOrFirst.voice_recordings.length} saved recording(s) on ${activeOrFirst.case_code}.`
+        );
+        return;
 
       case "repeat_question":
         if (!activeOrFirst) {
@@ -493,41 +641,160 @@ function App() {
         if (selectedCase?.id !== activeOrFirst.id) {
           navigateToScreen(activeOrFirst.id, "clarification-section");
         } else {
+          setCurrentSectionId("clarification-section");
           focusSection("clarification-section");
         }
         setRepeatQuestionTrigger((n) => n + 1);
         return;
 
+      case "skip_question": {
+        if (!activeOrFirst) {
+          setStatusMessage("No active case selected for clarification questions.");
+          return;
+        }
+        if (selectedCase?.id !== activeOrFirst.id) {
+          navigateToScreen(activeOrFirst.id, "clarification-section");
+        } else {
+          setCurrentSectionId("clarification-section");
+          focusSection("clarification-section");
+        }
+        const normalizedSpoken = spokenPhrase ? normalizeSpeechCommand(spokenPhrase) : "";
+        const isIdkAlias =
+          normalizedSpoken === "i don't know" || normalizedSpoken === "i do not know";
+        clarificationRef.current?.skipCurrentQuestion(isIdkAlias);
+        return;
+      }
+
+      case "change_previous_answer":
+        if (!activeOrFirst) {
+          setStatusMessage("No active case selected to revisit a previous answer.");
+          return;
+        }
+        if (selectedCase?.id !== activeOrFirst.id) {
+          navigateToScreen(activeOrFirst.id, "clarification-section");
+        } else {
+          setCurrentSectionId("clarification-section");
+          focusSection("clarification-section");
+        }
+        clarificationRef.current?.changePreviousAnswer();
+        return;
+
+      case "finish_answering":
+        if (!activeOrFirst) {
+          setStatusMessage("No active case clarification session.");
+          return;
+        }
+        clarificationRef.current?.finishAnswering();
+        if (!clarificationRef.current?.getUnsavedReason()) {
+          navigateToScreen(
+            activeOrFirst.id,
+            activeOrFirst.status === "draft" ? "pre-confirmation-summary" : "case-review-section"
+          );
+        }
+        return;
+
       case "show_case":
         if (!activeOrFirst) {
-          setError("No cases exist yet. Start a new complaint first.");
+          setStatusMessage("No cases exist yet. Start a new complaint first.");
           return;
         }
         navigateToScreen(activeOrFirst.id, "case-review-section");
         return;
 
-      case "show_evidence_checklist":
+      case "show_case_timeline":
         if (!activeOrFirst) {
-          setError("No cases exist yet. Start a new complaint first.");
+          setStatusMessage("No cases exist yet to view a timeline.");
           return;
         }
+        navigateToScreen(activeOrFirst.id, "case-timeline-section");
+        setStatusMessage(
+          `Showing ${activeOrFirst.timeline.length} timeline event(s) for ${activeOrFirst.case_code}.`
+        );
+        return;
+
+      case "show_evidence_checklist":
+        if (!activeOrFirst) {
+          setStatusMessage("No cases exist yet. Start a new complaint first.");
+          return;
+        }
+        setHighlightMissingEvidence(false);
         navigateToScreen(activeOrFirst.id, "evidence-checklist-section");
+        return;
+
+      case "show_missing_evidence":
+        if (!activeOrFirst) {
+          setStatusMessage("No cases exist yet. Create or open a case to check missing evidence.");
+          return;
+        }
+        setHighlightMissingEvidence(true);
+        navigateToScreen(activeOrFirst.id, "evidence-checklist-section");
+        setStatusMessage(summarizeMissingEvidence(activeOrFirst));
+        return;
+
+      case "add_evidence":
+        if (!activeOrFirst) {
+          setStatusMessage("Create or open a case first before adding evidence files.");
+          return;
+        }
+        navigateToScreen(activeOrFirst.id, "evidence-upload-form");
+        focusSection("evidence-category-select");
+        setStatusMessage(
+          "Evidence upload form focused. Browser security requires clicking Choose File manually, then click Upload Evidence."
+        );
         return;
 
       case "add_voice_note":
         navigateToScreen(selectedCase?.id ?? null, "voice-recorder-section");
-        setStatusMessage("Navigated to voice recorder. Click Start Recording to add a voice note.");
+        setStatusMessage(
+          "Opened the voice recorder without starting the microphone. Say \"Start recording\" or click Start Recording when ready."
+        );
         return;
 
       case "review_details":
         if (!activeOrFirst) {
-          setError("No cases exist yet to review.");
+          setStatusMessage("No cases exist yet to review.");
           return;
         }
         navigateToScreen(
           activeOrFirst.id,
           activeOrFirst.status === "draft" ? "pre-confirmation-summary" : "case-review-section"
         );
+        return;
+
+      case "correct_amount":
+        if (!activeOrFirst) {
+          setStatusMessage("No active case selected to edit the amount.");
+          return;
+        }
+        focusEditableField(activeOrFirst, "field-discrepancy_amount_inr", "Disputed Amount");
+        return;
+
+      case "change_platform":
+        if (!activeOrFirst) {
+          setStatusMessage("No active case selected to change the platform.");
+          return;
+        }
+        focusEditableField(activeOrFirst, "field-platform", "Platform");
+        return;
+
+      case "change_payment_period":
+        if (!activeOrFirst) {
+          setStatusMessage("No active case selected to change the payment period.");
+          return;
+        }
+        focusEditableField(activeOrFirst, "field-payout_cycle_raw", "Payout Period");
+        return;
+
+      case "show_missing_information":
+        if (!activeOrFirst) {
+          setStatusMessage("No cases exist yet. Start a new complaint or open a case first.");
+          return;
+        }
+        navigateToScreen(
+          activeOrFirst.id,
+          activeOrFirst.status === "draft" ? "clarification-section" : "case-review-section"
+        );
+        setStatusMessage(summarizeMissingCaseInformation(activeOrFirst));
         return;
 
       case "confirm_case_details":
@@ -568,6 +835,38 @@ function App() {
         });
         return;
       }
+
+      case "stop_listening":
+        await voiceNavRef.current?.stopListening();
+        return;
+
+      case "turn_off_voice_navigation":
+        await voiceNavRef.current?.optOut();
+        setStatusMessage("Voice navigation turned off and ephemeral command state cleared.");
+        return;
+
+      case "show_privacy_information":
+        voiceNavRef.current?.openPrivacyInfo();
+        setStatusMessage("Opened voice navigation privacy information.");
+        return;
+
+      case "cancel_action": {
+        if (pendingSensitiveAction) {
+          setPendingSensitiveAction(null);
+          setStatusMessage("Cancelled pending confirmation prompt without making changes.");
+          return;
+        }
+        if (clarificationRef.current?.dismissUnsavedPrompt()) {
+          setStatusMessage("Dismissed warning and kept your unsaved clarification work.");
+          return;
+        }
+        if (voiceNavRef.current?.closeOverlays()) {
+          setStatusMessage("Closed the open guide or privacy window.");
+          return;
+        }
+        setStatusMessage("No open confirmation prompt or window to cancel.");
+        return;
+      }
     }
   }
 
@@ -578,6 +877,11 @@ function App() {
 
     if (action.type === "confirm_case_details") {
       await handleConfirmCase();
+      return;
+    }
+
+    if (action.type === "delete_case") {
+      await handleDeleteCase(action.caseId);
       return;
     }
 
@@ -597,7 +901,11 @@ function App() {
   }
 
   return (
-    <main className="mx-auto max-w-5xl p-4 sm:p-6 space-y-6">
+    <main
+      id="home-section"
+      tabIndex={-1}
+      className="mx-auto max-w-5xl p-4 sm:p-6 space-y-6 focus:outline-none"
+    >
       <header className="border-b border-slate-300 pb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">
@@ -618,17 +926,19 @@ function App() {
       </header>
 
       {error && (
-        <div className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</div>
+        <div role="alert" className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</div>
       )}
       {statusMessage && (
-        <div className="rounded border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900">
+        <div role="status" aria-live="polite" className="rounded border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900">
           {statusMessage}
         </div>
       )}
 
       <VoiceNavigationBar
+        ref={voiceNavRef}
         micCoordinator={micCoordinator}
         activeMicOwner={activeMicOwner}
+        screenContext={screenContext}
         onCommand={handleVoiceCommand}
       />
 
@@ -643,11 +953,15 @@ function App() {
           <div className="text-sm font-semibold">
             {pendingSensitiveAction.type === "confirm_case_details"
               ? `Confirm Case Details for ${pendingSensitiveAction.caseCode}?`
+              : pendingSensitiveAction.type === "delete_case"
+              ? `Delete Case ${pendingSensitiveAction.caseCode} Permanently?`
               : `Delete Recording #${pendingSensitiveAction.recording.recording_order} from ${pendingSensitiveAction.caseCode}?`}
           </div>
           <p>
             {pendingSensitiveAction.type === "confirm_case_details"
               ? "Voice commands cannot finalize confirmation automatically. Click below only if you reviewed the summary and want to confirm these details locally."
+              : pendingSensitiveAction.type === "delete_case"
+              ? "Deleting a case permanently removes all saved details, evidence files, voice recordings, and timeline events for this case."
               : `Voice commands cannot delete recordings automatically. File: ${pendingSensitiveAction.recording.original_filename} (${pendingSensitiveAction.recording.measured_duration_sec.toFixed(1)}s).`}
           </p>
           <div className="flex flex-wrap gap-2">
@@ -662,6 +976,8 @@ function App() {
             >
               {pendingSensitiveAction.type === "confirm_case_details"
                 ? "Confirm Case Details Now"
+                : pendingSensitiveAction.type === "delete_case"
+                ? "Delete Case Permanently"
                 : "Delete Recording Permanently"}
             </button>
             <button
@@ -759,7 +1075,11 @@ function App() {
             </button>
           </form>
 
-          <div className="rounded border border-slate-300 bg-white p-4 space-y-2">
+          <div
+            id="cases-list-section"
+            tabIndex={-1}
+            className="rounded border border-slate-300 bg-white p-4 space-y-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
             <h2 className="font-semibold">Local Wallet Cases ({cases.length})</h2>
             {cases.length === 0 ? (
               <p className="text-xs text-slate-600">No cases yet. Create a draft above.</p>
@@ -791,6 +1111,7 @@ function App() {
 
         <section className="lg:col-span-2 space-y-4">
           <VoiceRecorderPanel
+            ref={voiceRecorderRef}
             capabilities={capabilities}
             selectedCase={selectedCase}
             micCoordinator={micCoordinator}
@@ -811,6 +1132,7 @@ function App() {
           ) : (
             <>
               <ClarificationPanel
+                ref={clarificationRef}
                 capabilities={capabilities}
                 selectedCase={selectedCase}
                 micCoordinator={micCoordinator}
@@ -818,7 +1140,7 @@ function App() {
                 repeatQuestionTrigger={repeatQuestionTrigger}
                 onCaseUpdated={replaceCaseInList}
                 onProceedToReview={() => {
-                  focusSection("case-review-section");
+                  navigateToScreen(selectedCase.id, "case-review-section");
                 }}
               />
 
@@ -850,7 +1172,13 @@ function App() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleDeleteCase(selectedCase.id)}
+                    onClick={() =>
+                      setPendingSensitiveAction({
+                        type: "delete_case",
+                        caseId: selectedCase.id,
+                        caseCode: selectedCase.case_code,
+                      })
+                    }
                     className="rounded border border-red-300 px-2.5 py-1 text-xs text-red-700"
                   >
                     Delete Case
@@ -897,13 +1225,14 @@ function App() {
                         <label className="block">
                           Platform
                           <select
+                            id="field-platform"
                             value={editPlatform}
                             onChange={(e) => {
                               const next = e.target.value as PlatformName;
                               setEditPlatform(next);
                               setDraftProvenance((prev) => markFieldAsWorkerEdited(prev, "platform"));
                             }}
-                            className="mt-1 w-full rounded border border-slate-300 p-1.5 text-sm"
+                            className="mt-1 w-full rounded border border-slate-300 p-1.5 text-sm focus:ring-2 focus:ring-indigo-500"
                           >
                             <option value="swiggy">Swiggy</option>
                             <option value="zomato">Zomato</option>
@@ -937,6 +1266,7 @@ function App() {
                         <label className="block">
                           Disputed Amount
                           <input
+                            id="field-discrepancy_amount_inr"
                             type="number"
                             min="0"
                             step="any"
@@ -945,7 +1275,7 @@ function App() {
                               editFieldWithProvenance("discrepancy_amount_inr", setEditDiscrepancy, e.target.value)
                             }
                             placeholder="Unknown"
-                            className="mt-1 w-full rounded border border-slate-300 p-1.5 text-sm"
+                            className="mt-1 w-full rounded border border-slate-300 p-1.5 text-sm focus:ring-2 focus:ring-indigo-500"
                           />
                           <FieldProvenanceHint
                             fieldName="discrepancy_amount_inr"
@@ -979,13 +1309,14 @@ function App() {
                         <label className="block">
                           Payout Period
                           <input
+                            id="field-payout_cycle_raw"
                             type="text"
                             value={editCycleRaw}
                             onChange={(e) =>
                               editFieldWithProvenance("payout_cycle_raw", setEditCycleRaw, e.target.value)
                             }
                             placeholder="Unknown"
-                            className="mt-1 w-full rounded border border-slate-300 p-1.5 text-sm"
+                            className="mt-1 w-full rounded border border-slate-300 p-1.5 text-sm focus:ring-2 focus:ring-indigo-500"
                           />
                           <FieldProvenanceHint
                             fieldName="payout_cycle_raw"
@@ -1324,7 +1655,11 @@ function App() {
                   {selectedCase.evidence_checklist.items.map((item) => (
                     <li
                       key={item.key}
-                      className="rounded border border-slate-200 p-2 flex justify-between items-start gap-2"
+                      className={`rounded border p-2 flex justify-between items-start gap-2 ${
+                        highlightMissingEvidence && item.status === "missing"
+                          ? "border-amber-400 bg-amber-50/70"
+                          : "border-slate-200"
+                      }`}
                     >
                       <div>
                         <span className="font-semibold">{item.label}</span>{" "}
@@ -1344,11 +1679,17 @@ function App() {
                   ))}
                 </ul>
 
-                <form onSubmit={handleUploadEvidence} className="border-t pt-3 flex flex-wrap gap-2 items-center text-xs">
+                <form
+                  id="evidence-upload-form"
+                  tabIndex={-1}
+                  onSubmit={handleUploadEvidence}
+                  className="border-t pt-3 flex flex-wrap gap-2 items-center text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
                   <select
+                    id="evidence-category-select"
                     value={evidenceCategory}
                     onChange={(e) => setEvidenceCategory(e.target.value as EvidenceCategory)}
-                    className="rounded border border-slate-300 p-1.5"
+                    className="rounded border border-slate-300 p-1.5 focus:ring-2 focus:ring-indigo-500"
                   >
                     <option value="payout_summary">Payout summary</option>
                     <option value="incentive_offer">Incentive scheme / offer details</option>
@@ -1446,7 +1787,11 @@ function App() {
                 )}
               </div>
 
-              <div className="rounded border border-slate-300 bg-white p-4 space-y-3">
+              <div
+                id="case-timeline-section"
+                tabIndex={-1}
+                className="rounded border border-slate-300 bg-white p-4 space-y-3 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
                 <h3 className="font-semibold">Append-Only Case Timeline ({selectedCase.timeline.length})</h3>
                 <ul className="space-y-1.5 text-xs">
                   {selectedCase.timeline.map((ev) => {

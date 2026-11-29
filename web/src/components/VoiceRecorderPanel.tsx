@@ -1,4 +1,4 @@
-import { ChangeEvent, useEffect, useRef, useState } from "react";
+import { ChangeEvent, forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import {
   ApiError,
   CapabilitiesResponse,
@@ -23,6 +23,12 @@ import {
 } from "../voice/recordingHelpers";
 import type { MicCoordinator, MicOwner } from "../voice/micCoordinator";
 import { formatVoiceErrorMessage } from "../voice/voiceErrors";
+
+export interface VoiceRecorderPanelHandle {
+  startRecording: () => Promise<boolean>;
+  isBusy: () => boolean;
+  hasPendingUnsavedClip: () => boolean;
+}
 
 interface PendingClip {
   blob: Blob;
@@ -92,15 +98,19 @@ function measureLocalAudioDuration(objectUrl: string): Promise<number | null> {
   });
 }
 
-export function VoiceRecorderPanel({
-  capabilities,
-  selectedCase,
-  micCoordinator,
-  activeMicOwner = "none",
-  onEnsureDraftCase,
-  onCaseUpdated,
-  onClearGlobalMessages,
-}: VoiceRecorderPanelProps) {
+export const VoiceRecorderPanel = forwardRef<VoiceRecorderPanelHandle, VoiceRecorderPanelProps>(
+  function VoiceRecorderPanel(
+    {
+      capabilities,
+      selectedCase,
+      micCoordinator,
+      activeMicOwner = "none",
+      onEnsureDraftCase,
+      onCaseUpdated,
+      onClearGlobalMessages,
+    },
+    ref
+  ) {
   const maxUploadMb = capabilities?.max_upload_mb ?? DEFAULT_MAX_UPLOAD_MB;
   const maxDurationSeconds = capabilities?.max_audio_duration_seconds ?? DEFAULT_MAX_DURATION_SECONDS;
   const asrConfigured = Boolean(capabilities?.asr.configured);
@@ -194,24 +204,29 @@ export function VoiceRecorderPanel({
     micCoordinator?.release("case_recorder");
   }
 
-  async function startRecording() {
+  async function startRecording(): Promise<boolean> {
     onClearGlobalMessages?.();
     setVoiceError(null);
     setVoiceStatus(null);
     setStoppedAtLimit(false);
 
+    if (recorderState === "recording" || uploading) {
+      setVoiceError("A recording or upload is already in progress. Finish it before starting a new one.");
+      return false;
+    }
+
     if (!micSupported) {
       setVoiceError(
         "Microphone recording is not supported in this browser or context. You can attach a supported audio file (<=10 MB, <=30s) below."
       );
-      return;
+      return false;
     }
 
     if (micCoordinator) {
       const lock = await micCoordinator.acquireForRecorder("case_recorder");
       if (!lock.ok) {
         setVoiceError(lock.reason);
-        return;
+        return false;
       }
     }
 
@@ -290,12 +305,20 @@ export function VoiceRecorderPanel({
           recorder.stop();
         }
       }, 200);
+      return true;
     } catch (err: unknown) {
       stopTracksAndTimer();
       setRecorderState("idle");
       setVoiceError(formatVoiceErrorMessage(err, "mic"));
+      return false;
     }
   }
+
+  useImperativeHandle(ref, () => ({
+    startRecording,
+    isBusy: () => recorderState === "recording" || uploading,
+    hasPendingUnsavedClip: () => pendingClip !== null,
+  }));
 
   function stopRecording() {
     const recorder = mediaRecorderRef.current;
@@ -767,7 +790,11 @@ export function VoiceRecorderPanel({
 
       {/* Stored Case Recordings & Sarvam Transcription Workflow */}
       {selectedCase && (
-        <div className="space-y-3 pt-1">
+        <div
+          id="saved-recordings-section"
+          tabIndex={-1}
+          className="space-y-3 pt-1 rounded focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        >
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold">
               Saved Recordings for {selectedCase.case_code} ({recordings.length})
@@ -1138,4 +1165,4 @@ export function VoiceRecorderPanel({
       )}
     </section>
   );
-}
+});
