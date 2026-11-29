@@ -9,8 +9,11 @@ import {
   addSkippedField,
   canProceedWithAvailableDetails,
   formatAnswerSourceLabel,
+  hasUnsavedClarificationWork,
   necessityBadgeLabel,
   pickActiveClarificationQuestion,
+  popLastAnsweredField,
+  pushAnsweredField,
   removeSkippedField,
 } from "../src/voice/clarificationHelpers.ts";
 
@@ -167,4 +170,86 @@ test("clarification API client fetches dynamic plan and handles conflict_detecte
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("answered fields track separately from skipped fields and unsaved clarification work is protected", () => {
+  let answered = pushAnsweredField([], "platform");
+  answered = pushAnsweredField(answered, "discrepancy_amount_inr");
+  answered = pushAnsweredField(answered, "platform"); // revisit moves to top without duplicating
+  assert.deepEqual(answered, ["discrepancy_amount_inr", "platform"]);
+
+  const popped = popLastAnsweredField(answered, [{ field: "payout_cycle_raw" }]);
+  assert.equal(popped.targetField, "platform");
+  assert.deepEqual(popped.nextHistory, ["discrepancy_amount_inr"]);
+
+  // Falls back to completed_fields if answeredHistory is empty (e.g. post-extraction reload), never skipped fields
+  const reloadFallback = popLastAnsweredField([], [{ field: "payout_cycle_raw" }]);
+  assert.equal(reloadFallback.targetField, "payout_cycle_raw");
+  assert.equal(popLastAnsweredField([], []).targetField, null);
+
+  // Unsaved protection triggers on typed text, live recording, pending clip, unapplied upload, edited transcript, conflict
+  assert.equal(
+    hasUnsavedClarificationWork({
+      manualInput: "",
+      recState: "idle",
+      hasPendingClip: false,
+      hasUploadedUnappliedRecording: false,
+      voiceEditDraft: "",
+      savedVoiceTranscript: "",
+      hasPendingConflict: false,
+    }).hasUnsaved,
+    false
+  );
+
+  assert.equal(
+    hasUnsavedClarificationWork({
+      manualInput: "850",
+      recState: "idle",
+      hasPendingClip: false,
+      hasUploadedUnappliedRecording: false,
+      voiceEditDraft: "",
+      savedVoiceTranscript: "",
+      hasPendingConflict: false,
+    }).hasUnsaved,
+    true
+  );
+
+  assert.equal(
+    hasUnsavedClarificationWork({
+      manualInput: "",
+      recState: "recording",
+      hasPendingClip: false,
+      hasUploadedUnappliedRecording: false,
+      voiceEditDraft: "",
+      savedVoiceTranscript: "",
+      hasPendingConflict: false,
+    }).hasUnsaved,
+    true
+  );
+
+  assert.equal(
+    hasUnsavedClarificationWork({
+      manualInput: "",
+      recState: "idle",
+      hasPendingClip: true,
+      hasUploadedUnappliedRecording: false,
+      voiceEditDraft: "",
+      savedVoiceTranscript: "",
+      hasPendingConflict: false,
+    }).hasUnsaved,
+    true
+  );
+
+  assert.equal(
+    hasUnsavedClarificationWork({
+      manualInput: "",
+      recState: "idle",
+      hasPendingClip: false,
+      hasUploadedUnappliedRecording: true,
+      voiceEditDraft: "my edited answer",
+      savedVoiceTranscript: "my edited answer",
+      hasPendingConflict: false,
+    }).hasUnsaved,
+    true
+  );
 });
