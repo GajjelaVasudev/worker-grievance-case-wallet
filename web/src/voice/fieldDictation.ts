@@ -206,11 +206,104 @@ export type FieldDictationEvent =
   | { type: "error"; fieldName: string; message: string }
   | { type: "stopped"; fieldName: string };
 
+export interface FieldDictationUiState {
+  listeningField: string | null;
+  draftValues: Record<string, string>;
+  dictatedPendingReview: Record<string, boolean>;
+  fieldErrors: Record<string, string>;
+  fieldNotices: Record<string, string>;
+}
+
+/**
+ * Pure state transition helper used by the Missing Case Details UI so recognition start,
+ * captured results, errors, empty results, and stop/onend lifecycle always leave UI controls consistent.
+ */
+export function applyFieldDictationEventToUiState(
+  state: FieldDictationUiState,
+  ev: FieldDictationEvent
+): FieldDictationUiState {
+  if (ev.type === "listening_started") {
+    const nextErrors = { ...state.fieldErrors };
+    delete nextErrors[ev.fieldName];
+    return {
+      ...state,
+      listeningField: ev.fieldName,
+      fieldErrors: nextErrors,
+      fieldNotices: {
+        ...state.fieldNotices,
+        [ev.fieldName]:
+          "Listening via browser speech recognition... Speak clearly or tap Stop.",
+      },
+    };
+  }
+
+  if (ev.type === "recognized") {
+    const existing = (state.draftValues[ev.fieldName] ?? "").trim();
+    const isPlatform = getMissingFieldInputKind(ev.fieldName) === "platform";
+    const nextValue = isPlatform
+      ? ev.text.trim().toLowerCase()
+      : existing
+      ? `${existing} ${ev.text}`.trim()
+      : ev.text.trim();
+    const nextErrors = { ...state.fieldErrors };
+    delete nextErrors[ev.fieldName];
+    return {
+      ...state,
+      draftValues: { ...state.draftValues, [ev.fieldName]: nextValue },
+      dictatedPendingReview: { ...state.dictatedPendingReview, [ev.fieldName]: true },
+      fieldErrors: nextErrors,
+      fieldNotices: {
+        ...state.fieldNotices,
+        [ev.fieldName]:
+          "Speech captured (not saved or confirmed yet). Review or edit above, then click Confirm & Save Answer.",
+      },
+    };
+  }
+
+  if (ev.type === "empty_result") {
+    return {
+      ...state,
+      listeningField: state.listeningField === ev.fieldName ? null : state.listeningField,
+      fieldNotices: {
+        ...state.fieldNotices,
+        [ev.fieldName]: ev.message,
+      },
+    };
+  }
+
+  if (ev.type === "error") {
+    const nextNotices = { ...state.fieldNotices };
+    if ((nextNotices[ev.fieldName] ?? "").startsWith("Listening")) {
+      delete nextNotices[ev.fieldName];
+    }
+    return {
+      ...state,
+      listeningField: state.listeningField === ev.fieldName ? null : state.listeningField,
+      fieldErrors: {
+        ...state.fieldErrors,
+        [ev.fieldName]: ev.message,
+      },
+      fieldNotices: nextNotices,
+    };
+  }
+
+  // "stopped"
+  const nextNotices = { ...state.fieldNotices };
+  if ((nextNotices[ev.fieldName] ?? "").startsWith("Listening")) {
+    delete nextNotices[ev.fieldName];
+  }
+  return {
+    ...state,
+    listeningField: state.listeningField === ev.fieldName ? null : state.listeningField,
+    fieldNotices: nextNotices,
+  };
+}
+
 export interface FieldDictationController {
   isSupported: () => boolean;
   getActiveField: () => string | null;
   startForField: (fieldName: string) => Promise<boolean>;
-  stop: (useAbort?: boolean) => Promise<boolean>;
+  stop: (useAbort?: boolean, expectedField?: string) => Promise<boolean>;
   dispose: () => void;
 }
 
@@ -225,19 +318,48 @@ export function createFieldDictationController(params: {
   onEvent: (event: FieldDictationEvent) => void;
   getSpeechCtor?: () => SpeechRecognitionConstructor | null;
   lang?: string;
+  handoverTimeoutMs?: number;
 }): FieldDictationController {
   const {
     micCoordinator,
     onEvent,
     getSpeechCtor = getSpeechRecognitionConstructor,
     lang = "en-IN",
+    handoverTimeoutMs = HANDOVER_TIMEOUT_MS,
   } = params;
 
+  let disposed = false;
   let activeField: string | null = null;
   let activeRecognition: ReturnType<SpeechRecognitionConstructor["prototype"]["constructor"]> | null =
     null;
+  let activeSessionId = 0;
+  let activeSessionEndedEmitted = false;
+  let activeSessionHadError = false;
+  let opSeq = 0;
+  let latestOpKind: "start" | "stop" | "dispose" = "stop";
+  let pendingAcquirePromise: Promise<unknown> | null = null;
+  let pendingReleasePromise: Promise<boolean> | null = null;
   let pendingReleaseResolve: ((released: boolean) => void) | null = null;
   let pendingReleaseTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function emitIfAlive(event: FieldDictationEvent) {
+    if (!disposed) {
+      onEvent(event);
+    }
+  }
+
+  function emitStoppedForSession(sessionId: number, fieldName: string | null) {
+    if (
+      disposed ||
+      !fieldName ||
+      sessionId !== activeSessionId ||
+      activeSessionEndedEmitted
+    ) {
+      return;
+    }
+    activeSessionEndedEmitted = true;
+    onEvent({ type: "stopped", fieldName });
+  }
 
   function resolvePendingRelease(released: boolean) {
     if (pendingReleaseTimer !== null) {
@@ -246,6 +368,7 @@ export function createFieldDictationController(params: {
     }
     const resolver = pendingReleaseResolve;
     pendingReleaseResolve = null;
+    pendingReleasePromise = null;
     if (resolver) {
       resolver(released);
     }
@@ -254,40 +377,59 @@ export function createFieldDictationController(params: {
   function stopViaEndEvent(useAbort = false): Promise<boolean> {
     const rec = activeRecognition;
     if (!rec) {
-      micCoordinator.release("field_dictation");
+      const staleField = activeField;
+      const staleSessionId = activeSessionId;
       activeField = null;
+      micCoordinator.release("field_dictation");
+      emitStoppedForSession(staleSessionId, staleField);
       return Promise.resolve(true);
     }
-    if (pendingReleaseResolve) {
-      return Promise.resolve(false);
+    if (pendingReleasePromise) {
+      return pendingReleasePromise;
     }
-    return new Promise<boolean>((resolve) => {
-      pendingReleaseResolve = resolve;
+
+    const stoppingSessionId = activeSessionId;
+    const stoppingField = activeField;
+    const shouldAbort = useAbort || activeSessionHadError;
+
+    let settledSync = false;
+    const promise = new Promise<boolean>((resolve) => {
+      pendingReleaseResolve = (released: boolean) => {
+        settledSync = true;
+        resolve(released);
+      };
       pendingReleaseTimer = setTimeout(() => {
         pendingReleaseTimer = null;
-        const staleResolver = pendingReleaseResolve;
-        pendingReleaseResolve = null;
-        activeRecognition = null;
-        activeField = null;
-        micCoordinator.release("field_dictation");
-        if (staleResolver) {
-          staleResolver(false);
+        if (activeSessionId === stoppingSessionId) {
+          activeRecognition = null;
+          activeField = null;
+          micCoordinator.release("field_dictation");
+          emitStoppedForSession(stoppingSessionId, stoppingField);
         }
-      }, HANDOVER_TIMEOUT_MS);
+        resolvePendingRelease(false);
+      }, handoverTimeoutMs);
 
       try {
-        if (useAbort) {
+        if (shouldAbort) {
           rec.abort();
         } else {
           rec.stop();
         }
       } catch {
-        activeRecognition = null;
-        activeField = null;
-        micCoordinator.release("field_dictation");
+        if (activeSessionId === stoppingSessionId) {
+          activeRecognition = null;
+          activeField = null;
+          micCoordinator.release("field_dictation");
+          emitStoppedForSession(stoppingSessionId, stoppingField);
+        }
         resolvePendingRelease(false);
       }
     });
+
+    if (!settledSync) {
+      pendingReleasePromise = promise;
+    }
+    return promise;
   }
 
   micCoordinator.registerFieldDictationReleaser(() => stopViaEndEvent(false));
@@ -302,9 +444,15 @@ export function createFieldDictationController(params: {
     },
 
     async startForField(fieldName: string) {
+      if (disposed) {
+        return false;
+      }
+
+      const myOp = ++opSeq;
+      latestOpKind = "start";
       const SpeechCtor = getSpeechCtor();
       if (!SpeechCtor) {
-        onEvent({
+        emitIfAlive({
           type: "error",
           fieldName,
           message:
@@ -313,10 +461,31 @@ export function createFieldDictationController(params: {
         return false;
       }
 
-      if (activeField !== null) {
+      if (pendingAcquirePromise) {
+        try {
+          await pendingAcquirePromise;
+        } catch {
+          // ignore previous acquire failures
+        }
+        if (disposed || myOp !== opSeq) {
+          return false;
+        }
+      }
+
+      if (pendingReleasePromise) {
+        await pendingReleasePromise;
+        if (disposed || myOp !== opSeq) {
+          return false;
+        }
+      }
+
+      if (activeField !== null || activeRecognition !== null) {
         const releasedPrev = await stopViaEndEvent(false);
+        if (disposed || myOp !== opSeq) {
+          return false;
+        }
         if (!releasedPrev) {
-          onEvent({
+          emitIfAlive({
             type: "error",
             fieldName,
             message:
@@ -326,15 +495,34 @@ export function createFieldDictationController(params: {
         }
       }
 
-      const lock = await micCoordinator.acquireForFieldDictation();
+      const acquirePromise = micCoordinator.acquireForFieldDictation();
+      pendingAcquirePromise = acquirePromise;
+      const lock = await acquirePromise;
+      if (pendingAcquirePromise === acquirePromise) {
+        pendingAcquirePromise = null;
+      }
+      if (disposed || myOp !== opSeq) {
+        if (latestOpKind !== "start" && !activeRecognition) {
+          micCoordinator.release("field_dictation");
+        }
+        return false;
+      }
       if (!lock.ok) {
-        onEvent({
+        emitIfAlive({
           type: "error",
           fieldName,
           message: lock.reason,
         });
         return false;
       }
+
+      if (activeRecognition !== null) {
+        return false;
+      }
+
+      const sessionId = ++activeSessionId;
+      activeSessionEndedEmitted = false;
+      activeSessionHadError = false;
 
       try {
         const recognition = new SpeechCtor();
@@ -343,9 +531,14 @@ export function createFieldDictationController(params: {
         recognition.interimResults = false;
         recognition.maxAlternatives = 1;
 
-        let capturedSpeech = false;
-
         recognition.onresult = (ev) => {
+          if (
+            disposed ||
+            sessionId !== activeSessionId ||
+            activeRecognition !== recognition
+          ) {
+            return;
+          }
           const parts: string[] = [];
           const startIdx = ev.resultIndex ?? 0;
           for (let i = startIdx; i < ev.results.length; i += 1) {
@@ -356,7 +549,7 @@ export function createFieldDictationController(params: {
           }
           const combined = parts.join(" ").trim();
           if (!combined) {
-            onEvent({
+            emitIfAlive({
               type: "empty_result",
               fieldName,
               message:
@@ -364,8 +557,7 @@ export function createFieldDictationController(params: {
             });
             return;
           }
-          capturedSpeech = true;
-          onEvent({
+          emitIfAlive({
             type: "recognized",
             fieldName,
             text: combined,
@@ -373,39 +565,56 @@ export function createFieldDictationController(params: {
         };
 
         recognition.onerror = (ev) => {
+          if (
+            disposed ||
+            sessionId !== activeSessionId ||
+            activeRecognition !== recognition
+          ) {
+            return;
+          }
+          activeSessionHadError = true;
           const formatted = formatSpeechRecognitionError(ev.error);
           if (formatted) {
-            onEvent({
+            emitIfAlive({
               type: "error",
               fieldName,
               message: formatted,
             });
           } else if (ev.error === "aborted") {
-            onEvent({ type: "stopped", fieldName });
+            emitStoppedForSession(sessionId, fieldName);
           }
         };
 
         recognition.onend = () => {
+          if (
+            disposed ||
+            sessionId !== activeSessionId ||
+            activeRecognition !== recognition
+          ) {
+            return;
+          }
           const endedField = activeField ?? fieldName;
           activeRecognition = null;
           activeField = null;
           micCoordinator.release("field_dictation");
           resolvePendingRelease(true);
-          if (!capturedSpeech) {
-            onEvent({ type: "stopped", fieldName: endedField });
-          }
+          // Always notify listeners that recognition ended so Stop resets to Speak even after speech capture.
+          emitStoppedForSession(sessionId, endedField);
         };
 
         activeField = fieldName;
         activeRecognition = recognition;
         recognition.start();
-        onEvent({ type: "listening_started", fieldName });
+        emitIfAlive({ type: "listening_started", fieldName });
         return true;
       } catch {
-        activeRecognition = null;
-        activeField = null;
+        if (sessionId === activeSessionId) {
+          activeRecognition = null;
+          activeField = null;
+          activeSessionEndedEmitted = true;
+        }
         micCoordinator.release("field_dictation");
-        onEvent({
+        emitIfAlive({
           type: "error",
           fieldName,
           message:
@@ -415,28 +624,37 @@ export function createFieldDictationController(params: {
       }
     },
 
-    async stop(useAbort = false) {
-      const targetField = activeField;
+    async stop(useAbort = false, expectedField?: string) {
+      ++opSeq;
+      latestOpKind = "stop";
+      const targetField = activeField ?? expectedField ?? null;
       const released = await stopViaEndEvent(useAbort);
-      if (targetField) {
-        onEvent({ type: "stopped", fieldName: targetField });
+      if (targetField && !disposed && !activeSessionEndedEmitted && activeField === null) {
+        activeSessionEndedEmitted = true;
+        emitIfAlive({ type: "stopped", fieldName: targetField });
       }
       return released;
     },
 
     dispose() {
+      disposed = true;
+      ++opSeq;
+      latestOpKind = "dispose";
+      ++activeSessionId;
+      activeSessionEndedEmitted = true;
       micCoordinator.registerFieldDictationReleaser(null);
-      if (pendingReleaseTimer !== null) {
-        clearTimeout(pendingReleaseTimer);
-        pendingReleaseTimer = null;
-      }
+      resolvePendingRelease(false);
       if (activeRecognition) {
+        const rec = activeRecognition;
+        activeRecognition = null;
+        rec.onresult = null;
+        rec.onerror = null;
+        rec.onend = null;
         try {
-          activeRecognition.abort();
+          rec.abort();
         } catch {
           // ignore unmount abort errors
         }
-        activeRecognition = null;
       }
       activeField = null;
       micCoordinator.release("field_dictation");
