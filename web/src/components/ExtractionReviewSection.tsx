@@ -15,9 +15,11 @@ import {
   recordingOrderMap,
 } from "../voice/extractionHelpers";
 import {
+  applyFieldDictationEventToUiState,
   computeMissingDetailsProgress,
   createFieldDictationController,
   type FieldDictationController,
+  type FieldDictationUiState,
   formatFieldValueForInput,
   getMissingFieldInputKind,
   isCaseFieldFilled,
@@ -87,12 +89,16 @@ export function ExtractionReviewSection({
   // Preserve missing-question items for the current case session so answered questions stay visible as Completed
   const [trackedCaseId, setTrackedCaseId] = useState<string>(selectedCase.id);
   const [trackedMissing, setTrackedMissing] = useState<MissingFieldItem[]>(missingFacts);
-  const [draftValues, setDraftValues] = useState<Record<string, string>>({});
-  const [dictatedPendingReview, setDictatedPendingReview] = useState<Record<string, boolean>>({});
   const [savingFields, setSavingFields] = useState<Record<string, boolean>>({});
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [fieldNotices, setFieldNotices] = useState<Record<string, string>>({});
-  const [listeningField, setListeningField] = useState<string | null>(null);
+  const [dictationUi, setDictationUi] = useState<FieldDictationUiState>({
+    listeningField: null,
+    draftValues: {},
+    dictatedPendingReview: {},
+    fieldErrors: {},
+    fieldNotices: {},
+  });
+  const { listeningField, draftValues, dictatedPendingReview, fieldErrors, fieldNotices } =
+    dictationUi;
 
   const dictationControllerRef = useRef<FieldDictationController | null>(null);
 
@@ -100,7 +106,7 @@ export function ExtractionReviewSection({
   const missingKey = missingFacts.map((m) => m.field).join(",");
   useEffect(() => {
     if (trackedCaseId !== selectedCase.id) {
-      dictationControllerRef.current?.dispose();
+      void dictationControllerRef.current?.stop(true);
       setTrackedCaseId(selectedCase.id);
       setTrackedMissing(missingFacts);
       const initialVals: Record<string, string> = {};
@@ -111,23 +117,25 @@ export function ExtractionReviewSection({
           item.field
         );
       }
-      setDraftValues(initialVals);
-      setDictatedPendingReview({});
       setSavingFields({});
-      setFieldErrors({});
-      setFieldNotices({});
-      setListeningField(null);
+      setDictationUi({
+        listeningField: null,
+        draftValues: initialVals,
+        dictatedPendingReview: {},
+        fieldErrors: {},
+        fieldNotices: {},
+      });
       return;
     }
 
     const merged = mergeTrackedMissingFields(trackedMissing, missingFacts);
     setTrackedMissing(merged);
-    setDraftValues((prev) => {
-      const next = { ...prev };
+    setDictationUi((prev) => {
+      const nextDrafts = { ...prev.draftValues };
       let changed = false;
       for (const item of merged) {
-        if (next[item.field] === undefined) {
-          next[item.field] = formatFieldValueForInput(
+        if (nextDrafts[item.field] === undefined) {
+          nextDrafts[item.field] = formatFieldValueForInput(
             activeDetails,
             selectedCase.platform,
             item.field
@@ -135,9 +143,24 @@ export function ExtractionReviewSection({
           changed = true;
         }
       }
-      return changed ? next : prev;
+      return changed ? { ...prev, draftValues: nextDrafts } : prev;
     });
   }, [selectedCase.id, selectedCase.updated_at, missingKey]);
+
+  // Stop any active dictation if the case transitions out of editable draft status
+  useEffect(() => {
+    if (!isDraft && listeningField !== null) {
+      void dictationControllerRef.current?.stop(true, listeningField);
+      setDictationUi((prev) =>
+        prev.listeningField
+          ? applyFieldDictationEventToUiState(prev, {
+              type: "stopped",
+              fieldName: prev.listeningField,
+            })
+          : prev
+      );
+    }
+  }, [isDraft, listeningField]);
 
   // Attach shared Web Speech + MicCoordinator field dictation controller
   useEffect(() => {
@@ -148,76 +171,7 @@ export function ExtractionReviewSection({
     const controller = createFieldDictationController({
       micCoordinator,
       onEvent: (ev) => {
-        if (ev.type === "listening_started") {
-          setListeningField(ev.fieldName);
-          setFieldErrors((prev) => {
-            const next = { ...prev };
-            delete next[ev.fieldName];
-            return next;
-          });
-          setFieldNotices((prev) => ({
-            ...prev,
-            [ev.fieldName]:
-              "Listening via browser speech recognition... Speak clearly or tap Stop.",
-          }));
-          return;
-        }
-
-        if (ev.type === "recognized") {
-          setDraftValues((prev) => {
-            const existing = (prev[ev.fieldName] ?? "").trim();
-            const isPlatform = getMissingFieldInputKind(ev.fieldName) === "platform";
-            const nextValue = isPlatform
-              ? ev.text.trim().toLowerCase()
-              : existing
-              ? `${existing} ${ev.text}`.trim()
-              : ev.text.trim();
-            return { ...prev, [ev.fieldName]: nextValue };
-          });
-          setDictatedPendingReview((prev) => ({ ...prev, [ev.fieldName]: true }));
-          setFieldErrors((prev) => {
-            const next = { ...prev };
-            delete next[ev.fieldName];
-            return next;
-          });
-          setFieldNotices((prev) => ({
-            ...prev,
-            [ev.fieldName]:
-              "Speech captured (not saved or confirmed yet). Review or edit above, then click Confirm & Save Answer.",
-          }));
-          return;
-        }
-
-        if (ev.type === "empty_result") {
-          setListeningField(null);
-          setFieldNotices((prev) => ({
-            ...prev,
-            [ev.fieldName]: ev.message,
-          }));
-          return;
-        }
-
-        if (ev.type === "error") {
-          setListeningField((curr) => (curr === ev.fieldName ? null : curr));
-          setFieldErrors((prev) => ({
-            ...prev,
-            [ev.fieldName]: ev.message,
-          }));
-          return;
-        }
-
-        if (ev.type === "stopped") {
-          setListeningField((curr) => (curr === ev.fieldName ? null : curr));
-          setFieldNotices((prev) => {
-            const currentNotice = prev[ev.fieldName] ?? "";
-            if (currentNotice.startsWith("Listening")) {
-              const next = { ...prev };
-              delete next[ev.fieldName];
-              return next;
-            }
-            return prev;
-          });
-        }
+        setDictationUi((prev) => applyFieldDictationEventToUiState(prev, ev));
       },
     });
     dictationControllerRef.current = controller;
@@ -241,19 +195,35 @@ export function ExtractionReviewSection({
     [effectiveTracked, activeDetails, selectedCase.platform, selectedCase.field_provenance]
   );
 
+  function updateFieldDraft(fieldName: string, value: string) {
+    setDictationUi((prev) => ({
+      ...prev,
+      draftValues: { ...prev.draftValues, [fieldName]: value },
+      dictatedPendingReview: { ...prev.dictatedPendingReview, [fieldName]: false },
+    }));
+  }
+
   async function handleToggleDictation(fieldName: string) {
     const controller = dictationControllerRef.current;
     if (!controller) {
-      setFieldErrors((prev) => ({
+      setDictationUi((prev) => ({
         ...prev,
-        [fieldName]:
-          "Voice dictation requires browser speech support. Type your answer directly in the box.",
+        fieldErrors: {
+          ...prev.fieldErrors,
+          [fieldName]:
+            "Voice dictation requires browser speech support. Type your answer directly in the box.",
+        },
       }));
       return;
     }
 
     if (listeningField === fieldName) {
-      await controller.stop();
+      await controller.stop(false, fieldName);
+      setDictationUi((prev) =>
+        prev.listeningField === fieldName
+          ? applyFieldDictationEventToUiState(prev, { type: "stopped", fieldName })
+          : prev
+      );
       return;
     }
 
@@ -263,28 +233,34 @@ export function ExtractionReviewSection({
   async function handleSaveField(fieldName: string) {
     if (!onSaveMissingDetail || savingFields[fieldName]) return;
     if (listeningField === fieldName) {
-      await dictationControllerRef.current?.stop();
+      await dictationControllerRef.current?.stop(false, fieldName);
     }
 
     const rawVal = draftValues[fieldName] ?? "";
     setSavingFields((prev) => ({ ...prev, [fieldName]: true }));
-    setFieldErrors((prev) => {
-      const next = { ...prev };
-      delete next[fieldName];
-      return next;
+    setDictationUi((prev) => {
+      const nextErrors = { ...prev.fieldErrors };
+      delete nextErrors[fieldName];
+      return { ...prev, fieldErrors: nextErrors };
     });
 
     try {
       const result = await onSaveMissingDetail(fieldName, rawVal);
       if (!result.ok) {
-        setFieldErrors((prev) => ({ ...prev, [fieldName]: result.error }));
+        setDictationUi((prev) => ({
+          ...prev,
+          fieldErrors: { ...prev.fieldErrors, [fieldName]: result.error },
+        }));
         return;
       }
-      setDictatedPendingReview((prev) => ({ ...prev, [fieldName]: false }));
-      setFieldNotices((prev) => {
-        const next = { ...prev };
-        delete next[fieldName];
-        return next;
+      setDictationUi((prev) => {
+        const nextNotices = { ...prev.fieldNotices };
+        delete nextNotices[fieldName];
+        return {
+          ...prev,
+          dictatedPendingReview: { ...prev.dictatedPendingReview, [fieldName]: false },
+          fieldNotices: nextNotices,
+        };
       });
     } finally {
       setSavingFields((prev) => ({ ...prev, [fieldName]: false }));
@@ -549,16 +525,7 @@ export function ExtractionReviewSection({
                             aria-label={formatMissingFieldQuestion(item)}
                             value={currentInputValue}
                             disabled={!isDraft || isSavingThis}
-                            onChange={(e) => {
-                              setDraftValues((prev) => ({
-                                ...prev,
-                                [item.field]: e.target.value,
-                              }));
-                              setDictatedPendingReview((prev) => ({
-                                ...prev,
-                                [item.field]: false,
-                              }));
-                            }}
+                            onChange={(e) => updateFieldDraft(item.field, e.target.value)}
                             className="flex-1 min-h-[42px] rounded-2xl border border-surface-dim bg-surface px-3 py-2 text-sm text-ink focus:border-violet-action focus:outline-none focus:ring-2 focus:ring-violet-action/25 disabled:bg-surface-low"
                           >
                             <option value="">Select platform...</option>
@@ -575,16 +542,7 @@ export function ExtractionReviewSection({
                             placeholder="Type your answer or tap the microphone to speak..."
                             value={currentInputValue}
                             disabled={!isDraft || isSavingThis}
-                            onChange={(e) => {
-                              setDraftValues((prev) => ({
-                                ...prev,
-                                [item.field]: e.target.value,
-                              }));
-                              setDictatedPendingReview((prev) => ({
-                                ...prev,
-                                [item.field]: false,
-                              }));
-                            }}
+                            onChange={(e) => updateFieldDraft(item.field, e.target.value)}
                             className="flex-1 rounded-2xl border border-surface-dim bg-surface px-3 py-2 text-sm text-ink focus:border-violet-action focus:outline-none focus:ring-2 focus:ring-violet-action/25 disabled:bg-surface-low"
                           />
                         ) : (
@@ -600,16 +558,7 @@ export function ExtractionReviewSection({
                             }
                             value={currentInputValue}
                             disabled={!isDraft || isSavingThis}
-                            onChange={(e) => {
-                              setDraftValues((prev) => ({
-                                ...prev,
-                                [item.field]: e.target.value,
-                              }));
-                              setDictatedPendingReview((prev) => ({
-                                ...prev,
-                                [item.field]: false,
-                              }));
-                            }}
+                            onChange={(e) => updateFieldDraft(item.field, e.target.value)}
                             className="flex-1 min-h-[42px] rounded-2xl border border-surface-dim bg-surface px-3 py-2 text-sm text-ink focus:border-violet-action focus:outline-none focus:ring-2 focus:ring-violet-action/25 disabled:bg-surface-low"
                           />
                         )}

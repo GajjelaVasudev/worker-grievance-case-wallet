@@ -7,10 +7,12 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { GrievanceCase, PaymentDiscrepancyDetails } from "../src/api/client.ts";
 import {
+  applyFieldDictationEventToUiState,
   applyMissingDetailValueToPayload,
   computeMissingDetailsProgress,
   createFieldDictationController,
   type FieldDictationEvent,
+  type FieldDictationUiState,
   mergeTrackedMissingFields,
 } from "../src/voice/fieldDictation.ts";
 import { createMicCoordinator } from "../src/voice/micCoordinator.ts";
@@ -419,4 +421,281 @@ test("applyMissingDetailValueToPayload parses order IDs, validates numbers, and 
     assert.equal(clearedResult.updatedDetails.prior_ticket_id, null);
     assert.equal(clearedResult.updatedProvenance.prior_ticket_id, undefined);
   }
+});
+
+interface MockRecognitionInstance {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: SpeechRecognitionLike["onresult"];
+  onerror: SpeechRecognitionLike["onerror"];
+  onend: SpeechRecognitionLike["onend"];
+  started: boolean;
+  stopped: boolean;
+  aborted: boolean;
+}
+
+function createMockSpeechHarness(options: { autoEndOnStop?: boolean } = {}) {
+  const { autoEndOnStop = true } = options;
+  const instances: MockRecognitionInstance[] = [];
+
+  const SpeechCtor = class implements SpeechRecognitionLike {
+    lang = "";
+    continuous = true;
+    interimResults = true;
+    maxAlternatives = 1;
+    onresult: SpeechRecognitionLike["onresult"] = null;
+    onerror: SpeechRecognitionLike["onerror"] = null;
+    onend: SpeechRecognitionLike["onend"] = null;
+    started = false;
+    stopped = false;
+    aborted = false;
+    constructor() {
+      instances.push(this);
+    }
+    start() {
+      this.started = true;
+    }
+    stop() {
+      this.stopped = true;
+      if (autoEndOnStop) {
+        this.onend?.();
+      }
+    }
+    abort() {
+      this.aborted = true;
+      if (autoEndOnStop) {
+        this.onend?.();
+      }
+    }
+  } as unknown as SpeechRecognitionConstructor;
+
+  return { SpeechCtor, instances };
+}
+
+function initialDictationUi(): FieldDictationUiState {
+  return {
+    listeningField: null,
+    draftValues: {},
+    dictatedPendingReview: {},
+    fieldErrors: {},
+    fieldNotices: {},
+  };
+}
+
+function emitSpeechResult(instance: MockRecognitionInstance, transcript: string) {
+  instance.onresult?.({
+    resultIndex: 0,
+    results: {
+      length: 1,
+      0: { isFinal: true, length: 1, 0: { transcript } },
+    },
+  });
+}
+
+test("Start -> Speak -> Stop -> Speak on intermediate and final questions resets Stop button and retains editable answer", async () => {
+  const coordinator = createMicCoordinator();
+  const { SpeechCtor, instances } = createMockSpeechHarness();
+  let ui = initialDictationUi();
+
+  const controller = createFieldDictationController({
+    micCoordinator: coordinator,
+    onEvent: (ev) => {
+      ui = applyFieldDictationEventToUiState(ui, ev);
+    },
+    getSpeechCtor: () => SpeechCtor,
+  });
+
+  // Intermediate question: incentive_scheme_name
+  assert.equal(await controller.startForField("incentive_scheme_name"), true);
+  assert.equal(ui.listeningField, "incentive_scheme_name");
+
+  emitSpeechResult(instances[0], "Rain Surge Guarantee");
+  assert.equal(ui.draftValues.incentive_scheme_name, "Rain Surge Guarantee");
+  assert.equal(ui.dictatedPendingReview.incentive_scheme_name, true);
+
+  // Stop while active -> button returns to Speak immediately and answer stays retained
+  assert.equal(await controller.stop(false, "incentive_scheme_name"), true);
+  assert.equal(ui.listeningField, null);
+  assert.equal(controller.getActiveField(), null);
+  assert.equal(coordinator.getOwner(), "none");
+  assert.equal(ui.draftValues.incentive_scheme_name, "Rain Surge Guarantee");
+
+  // Worker can edit retained answer manually
+  ui = {
+    ...ui,
+    draftValues: { ...ui.draftValues, incentive_scheme_name: "Rain Surge Guarantee v2" },
+    dictatedPendingReview: { ...ui.dictatedPendingReview, incentive_scheme_name: false },
+  };
+  assert.equal(ui.draftValues.incentive_scheme_name, "Rain Surge Guarantee v2");
+
+  // Final question: prior_ticket_id -> Speak -> answer -> natural onend BEFORE Stop click, then Stop click
+  assert.equal(await controller.startForField("prior_ticket_id"), true);
+  assert.equal(ui.listeningField, "prior_ticket_id");
+
+  emitSpeechResult(instances[1], "TCK-9910");
+  // Natural onend fires first (standard SpeechRecognition continuous=false behavior)
+  instances[1].onend?.();
+  assert.equal(ui.listeningField, null);
+  assert.equal(ui.draftValues.prior_ticket_id, "TCK-9910");
+  assert.match(ui.fieldNotices.prior_ticket_id, /Speech captured/i);
+
+  // Explicit Stop click on final question also leaves UI cleanly on Speak
+  assert.equal(await controller.stop(false, "prior_ticket_id"), true);
+  assert.equal(ui.listeningField, null);
+  assert.equal(coordinator.getOwner(), "none");
+
+  // Second Start -> Speak -> Stop directly on final question without prior natural onend
+  assert.equal(await controller.startForField("prior_ticket_id"), true);
+  assert.equal(ui.listeningField, "prior_ticket_id");
+  emitSpeechResult(instances[2], "ALT-2");
+  assert.equal(await controller.stop(false, "prior_ticket_id"), true);
+  assert.equal(ui.listeningField, null);
+  assert.equal(ui.draftValues.prior_ticket_id, "TCK-9910 ALT-2");
+});
+
+test("Recognition errors and permission denial reset Stop button and allow retrying without stuck release", async () => {
+  const coordinator = createMicCoordinator();
+  const { SpeechCtor, instances } = createMockSpeechHarness();
+  let ui = initialDictationUi();
+
+  const controller = createFieldDictationController({
+    micCoordinator: coordinator,
+    onEvent: (ev) => {
+      ui = applyFieldDictationEventToUiState(ui, ev);
+    },
+    getSpeechCtor: () => SpeechCtor,
+  });
+
+  // Error even if browser has not fired onend yet
+  assert.equal(await controller.startForField("support_contact_summary"), true);
+  assert.equal(ui.listeningField, "support_contact_summary");
+  instances[0].onerror?.({ error: "not-allowed" });
+
+  assert.equal(ui.listeningField, null);
+  assert.match(ui.fieldErrors.support_contact_summary, /permission was denied/i);
+  assert.equal(ui.fieldNotices.support_contact_summary, undefined);
+
+  // Clicking Speak again cleans up stale errored session via abort() and starts fresh cleanly
+  assert.equal(await controller.startForField("support_contact_summary"), true);
+  assert.equal(instances[0].aborted, true);
+  assert.equal(ui.listeningField, "support_contact_summary");
+  assert.equal(ui.fieldErrors.support_contact_summary, undefined);
+
+  assert.equal(await controller.stop(false, "support_contact_summary"), true);
+  assert.equal(ui.listeningField, null);
+  assert.equal(coordinator.getOwner(), "none");
+});
+
+test("Navigating to next question while recognition is active stops previous session cleanly", async () => {
+  const coordinator = createMicCoordinator();
+  const { SpeechCtor, instances } = createMockSpeechHarness();
+  let ui = initialDictationUi();
+
+  const controller = createFieldDictationController({
+    micCoordinator: coordinator,
+    onEvent: (ev) => {
+      ui = applyFieldDictationEventToUiState(ui, ev);
+    },
+    getSpeechCtor: () => SpeechCtor,
+  });
+
+  assert.equal(await controller.startForField("incentive_scheme_name"), true);
+  assert.equal(ui.listeningField, "incentive_scheme_name");
+
+  // User clicks Speak on next question while previous question is still listening
+  assert.equal(await controller.startForField("affected_order_or_trip_ids"), true);
+  assert.equal(instances.length, 2);
+  assert.equal(instances[0].stopped, true);
+  assert.equal(ui.listeningField, "affected_order_or_trip_ids");
+  assert.equal(ui.fieldNotices.incentive_scheme_name, undefined);
+  assert.equal(controller.getActiveField(), "affected_order_or_trip_ids");
+
+  await controller.stop(false, "affected_order_or_trip_ids");
+  assert.equal(ui.listeningField, null);
+  assert.equal(coordinator.getOwner(), "none");
+});
+
+test("Repeated Start/Stop interactions do not create duplicate sessions or leak mic locks", async () => {
+  const coordinator = createMicCoordinator();
+  // Hold voice_nav briefly so acquireForFieldDictation completes asynchronously
+  assert.deepEqual(coordinator.tryAcquireVoiceNav(), { ok: true });
+  coordinator.registerVoiceNavReleaser(async () => {
+    await new Promise((r) => setTimeout(r, 15));
+    coordinator.release("voice_nav");
+    return true;
+  });
+
+  const { SpeechCtor, instances } = createMockSpeechHarness({ autoEndOnStop: false });
+  let ui = initialDictationUi();
+  const controller = createFieldDictationController({
+    micCoordinator: coordinator,
+    onEvent: (ev) => {
+      ui = applyFieldDictationEventToUiState(ui, ev);
+    },
+    getSpeechCtor: () => SpeechCtor,
+    handoverTimeoutMs: 40,
+  });
+
+  // Rapid double Start on the same field -> only the second start survives
+  const p1 = controller.startForField("prior_ticket_id");
+  const p2 = controller.startForField("prior_ticket_id");
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert.equal(r1, false);
+  assert.equal(r2, true);
+  assert.equal(instances.length, 1);
+  assert.equal(ui.listeningField, "prior_ticket_id");
+
+  // Concurrent double Stop while onend is delayed -> shares release promise and completes cleanly on onend
+  const s1 = controller.stop(false, "prior_ticket_id");
+  const s2 = controller.stop(false, "prior_ticket_id");
+  instances[0].onend?.();
+  assert.deepEqual(await Promise.all([s1, s2]), [true, true]);
+  assert.equal(ui.listeningField, null);
+  assert.equal(coordinator.getOwner(), "none");
+
+  // Start immediately cancelled by Stop before async lock resolves -> 0 sessions created
+  assert.deepEqual(coordinator.tryAcquireVoiceNav(), { ok: true });
+  coordinator.registerVoiceNavReleaser(async () => {
+    await new Promise((r) => setTimeout(r, 15));
+    coordinator.release("voice_nav");
+    return true;
+  });
+  const cancelledStart = controller.startForField("incentive_scheme_name");
+  const earlyStop = controller.stop(false, "incentive_scheme_name");
+  assert.equal(await cancelledStart, false);
+  assert.equal(await earlyStop, true);
+  assert.equal(instances.length, 1);
+  assert.equal(ui.listeningField, null);
+  assert.equal(coordinator.getOwner(), "none");
+});
+
+test("Component cleanup (dispose) aborts active recognition, releases MicCoordinator, and ignores late events", async () => {
+  const coordinator = createMicCoordinator();
+  const { SpeechCtor, instances } = createMockSpeechHarness({ autoEndOnStop: false });
+  const postDisposeEvents: FieldDictationEvent[] = [];
+  let disposed = false;
+
+  const controller = createFieldDictationController({
+    micCoordinator: coordinator,
+    onEvent: (ev) => {
+      if (disposed) postDisposeEvents.push(ev);
+    },
+    getSpeechCtor: () => SpeechCtor,
+  });
+
+  assert.equal(await controller.startForField("incentive_scheme_name"), true);
+  assert.equal(coordinator.getOwner(), "field_dictation");
+
+  disposed = true;
+  controller.dispose();
+
+  assert.equal(instances[0].aborted, true);
+  assert.equal(controller.getActiveField(), null);
+  assert.equal(coordinator.getOwner(), "none");
+
+  // Late browser callbacks after unmount must be ignored cleanly
+  emitSpeechResult(instances[0], "ignored late speech");
+  instances[0].onend?.();
+  assert.equal(postDisposeEvents.length, 0);
 });
