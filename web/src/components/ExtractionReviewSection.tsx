@@ -10,6 +10,7 @@ import {
   groupMissingAndFollowupItems,
   recordingOrderMap,
 } from "../voice/extractionHelpers";
+import { StatusPill } from "./ui/LilacPrimitives";
 
 interface ExtractionReviewSectionProps {
   capabilities: CapabilitiesResponse | null;
@@ -41,7 +42,10 @@ export function ExtractionReviewSection({
   const activeDetails = selectedCase.confirmed_details ?? selectedCase.draft_details;
 
   const rejectedClaims = Object.values(
-    collectLatestRejectedClaims(selectedCase.extraction_drafts ?? [], selectedCase.voice_recordings ?? [])
+    collectLatestRejectedClaims(
+      selectedCase.extraction_drafts ?? [],
+      selectedCase.voice_recordings ?? []
+    )
   );
   const unresolvedConflicts = collectUnresolvedConflicts(
     selectedCase.extraction_drafts ?? [],
@@ -60,7 +64,7 @@ export function ExtractionReviewSection({
       {capabilities && !llmConfigured && (
         <div
           role="status"
-          className="rounded border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900"
+          className="rounded-2xl border border-lilac-ring/60 bg-lilac-tint/50 p-3.5 text-xs text-ink leading-relaxed"
         >
           <strong>Gemini AI extraction unavailable ({capabilities.llm.status_message}):</strong>{" "}
           Structured fields are never fabricated or filled with sample data. Review and enter all
@@ -71,39 +75,46 @@ export function ExtractionReviewSection({
       {unresolvedConflicts.length > 0 && (
         <div
           data-testid="conflict-suggestions-panel"
-          className="rounded border border-orange-300 bg-orange-50 p-3 space-y-2.5 text-xs text-orange-950"
+          className="rounded-2xl border border-warning-ink/30 bg-warning-fill/40 p-4 space-y-3 text-xs text-ink"
         >
-          <div className="font-semibold">
-            Conflicting Values Across Recordings ({unresolvedConflicts.length}) &mdash; Worker Review Required
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-bold text-sm text-warning-ink">
+              Conflicting Values Across Recordings ({unresolvedConflicts.length})
+            </div>
+            <StatusPill tone="warning">Worker Review Required</StatusPill>
           </div>
-          <p className="text-[11px] text-orange-900">
+          <p className="text-xs text-ink-muted leading-relaxed">
             {selectedCase.status === "draft"
               ? "Previous values were NOT overwritten automatically. Choose which value to keep in your draft."
               : "This case is already confirmed; confirmed details remain locked. Use 'Amend Confirmed Case' below with a reason if you want to update confirmed facts."}
           </p>
-          <ul className="space-y-2">
+          <ul className="space-y-2.5">
             {unresolvedConflicts.map((item) => {
               const key = `${item.draftId}:${item.field}`;
               return (
-                <li key={key} className="rounded border border-orange-200 bg-white p-2.5 space-y-1.5">
-                  <div className="font-semibold text-slate-900">
+                <li
+                  key={key}
+                  className="rounded-2xl border border-surface-dim bg-surface p-3.5 space-y-2"
+                >
+                  <div className="font-bold text-ink">
                     Field: <code>{item.field}</code>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <div className="rounded bg-slate-50 p-2 border border-slate-200">
-                      <div className="font-medium text-slate-800">
+                    <div className="rounded-xl bg-surface-low p-2.5 border border-surface-dim/60">
+                      <div className="font-semibold text-ink">
                         Current value: <code>{String(item.conflict.existing_value)}</code>
                       </div>
-                      <div className="text-[11px] text-slate-600">
+                      <div className="text-[11px] text-ink-muted mt-0.5">
                         Source: {formatProvenanceSource(item.conflict.existing_provenance, orderById)}
                       </div>
                     </div>
-                    <div className="rounded bg-amber-50 p-2 border border-amber-200">
-                      <div className="font-medium text-amber-950">
-                        New extraction{item.proposedRecordingOrder ? ` (#${item.proposedRecordingOrder})` : ""}:{" "}
+                    <div className="rounded-xl bg-lilac-tint/50 p-2.5 border border-lilac-ring/60">
+                      <div className="font-semibold text-violet-label">
+                        New extraction
+                        {item.proposedRecordingOrder ? ` (#${item.proposedRecordingOrder})` : ""}:{" "}
                         <code>{String(item.conflict.proposed_value)}</code>
                       </div>
-                      <div className="text-[11px] text-amber-900">
+                      <div className="text-[11px] text-ink-muted mt-0.5">
                         Source: {formatProvenanceSource(item.conflict.proposed_provenance, orderById)}
                       </div>
                     </div>
@@ -113,14 +124,14 @@ export function ExtractionReviewSection({
                       <button
                         type="button"
                         onClick={() => onApplyConflict(item.conflict)}
-                        className="rounded bg-orange-700 hover:bg-orange-800 px-2.5 py-1 text-[11px] font-medium text-white"
+                        className="rounded-full bg-ink hover:bg-ink/90 px-4 py-1.5 text-xs font-semibold text-white"
                       >
                         Use Proposed Value ({String(item.conflict.proposed_value)})
                       </button>
                       <button
                         type="button"
                         onClick={() => onDismissConflict(key)}
-                        className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] text-slate-800"
+                        className="rounded-full bg-lilac-tint hover:bg-lilac-fixed px-4 py-1.5 text-xs font-semibold text-violet-label"
                       >
                         Keep Current Value
                       </button>
@@ -136,15 +147,15 @@ export function ExtractionReviewSection({
       {rejectedClaims.length > 0 && (
         <div
           data-testid="rejected-claims-panel"
-          className="rounded border border-red-300 bg-red-50 p-2.5 text-xs text-red-950 space-y-1"
+          className="rounded-2xl border border-warning-ink/30 bg-warning-fill/60 p-4 text-xs text-warning-ink space-y-1.5"
         >
-          <div className="font-semibold">
+          <div className="font-bold text-sm">
             Claims Rejected by Grounding Validation ({rejectedClaims.length})
           </div>
-          <p className="text-[11px] text-red-900">
-            Unsupported or mismatched AI outputs were automatically stripped and left empty until verified by you:
+          <p className="text-xs leading-relaxed">
+            Unsupported or mismatched AI outputs were stripped and left empty until verified by you:
           </p>
-          <ul className="list-disc pl-4 space-y-0.5 text-[11px]">
+          <ul className="list-disc pl-4 space-y-1">
             {rejectedClaims.map((rc) => (
               <li key={rc.field}>
                 <code>{rc.field}</code>
@@ -159,14 +170,16 @@ export function ExtractionReviewSection({
       )}
 
       {(clarifications.length > 0 || missingFacts.length > 0 || followupQuestions.length > 0) && (
-        <div className="rounded border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-950 space-y-2">
+        <div className="rounded-2xl border border-lilac-ring/50 bg-lilac-tint/35 p-4 text-xs text-ink space-y-2.5">
           {clarifications.length > 0 && (
             <div>
-              <div className="font-semibold">Clarification Required ({clarifications.length}):</div>
-              <ul className="list-disc pl-4 mt-0.5 space-y-0.5">
+              <div className="font-bold text-violet-label">
+                Clarification Required ({clarifications.length})
+              </div>
+              <ul className="list-disc pl-4 mt-1 space-y-0.5 text-ink-muted">
                 {clarifications.map((m, idx) => (
                   <li key={`${m.field}-${idx}`}>
-                    <code>{m.field}</code>: {m.prompt}
+                    <code className="text-ink font-semibold">{m.field}</code>: {m.prompt}
                   </li>
                 ))}
               </ul>
@@ -175,11 +188,14 @@ export function ExtractionReviewSection({
 
           {missingFacts.length > 0 && (
             <div>
-              <div className="font-semibold">Missing / Unknown Information ({missingFacts.length}):</div>
-              <ul className="list-disc pl-4 mt-0.5 space-y-0.5">
+              <div className="font-bold text-ink">
+                Missing / Unknown Case Details ({missingFacts.length})
+              </div>
+              <ul className="list-disc pl-4 mt-1 space-y-0.5 text-ink-muted">
                 {missingFacts.map((m, idx) => (
                   <li key={`${m.field}-${idx}`}>
-                    <code>{m.field}</code> ({m.importance}): {m.prompt}
+                    <code className="text-ink font-semibold">{m.field}</code> ({m.importance}):{" "}
+                    {m.prompt}
                   </li>
                 ))}
               </ul>
@@ -188,8 +204,10 @@ export function ExtractionReviewSection({
 
           {followupQuestions.length > 0 && (
             <div>
-              <div className="font-semibold">Suggested Follow-up Questions ({followupQuestions.length}):</div>
-              <ul className="list-disc pl-4 mt-0.5 space-y-0.5">
+              <div className="font-bold text-ink">
+                Suggested Follow-up Questions ({followupQuestions.length})
+              </div>
+              <ul className="list-disc pl-4 mt-1 space-y-0.5 text-ink-muted">
                 {followupQuestions.map((q, idx) => (
                   <li key={`followup-${idx}`}>{q.prompt}</li>
                 ))}
@@ -200,30 +218,34 @@ export function ExtractionReviewSection({
       )}
 
       {drafts.length > 0 && (
-        <details className="rounded border border-slate-200 bg-slate-50 p-2.5 text-xs">
-          <summary className="cursor-pointer font-semibold text-slate-800">
+        <details className="rounded-2xl border border-surface-dim/70 bg-surface-low p-3.5 text-xs">
+          <summary className="cursor-pointer font-bold text-ink">
             Extraction History ({drafts.length} {drafts.length === 1 ? "run" : "runs"} preserved)
           </summary>
-          <ul className="mt-2 space-y-1.5">
+          <ul className="mt-2.5 space-y-2">
             {drafts.map((d, index) => {
               const recOrder = orderById.get(d.voice_recording_id);
               const groundedCount = Object.keys(d.field_provenance ?? {}).length;
               const rejectedCount = Object.keys(d.stripped_ungrounded_fields ?? {}).length;
               const conflictCount = Object.keys(d.conflict_suggestions ?? {}).length;
               return (
-                <li key={d.id} className="rounded border border-slate-200 bg-white p-2 text-[11px] space-y-0.5">
-                  <div className="font-medium flex flex-wrap justify-between gap-2">
+                <li
+                  key={d.id}
+                  className="rounded-xl border border-surface-dim/60 bg-surface p-2.5 text-[11px] space-y-0.5"
+                >
+                  <div className="font-semibold flex flex-wrap justify-between gap-2 text-ink">
                     <span>
-                      Run #{index + 1} &middot; {recOrder ? `Recording #${recOrder}` : "Recording"} ({d.source_transcript_layer})
+                      Run #{index + 1} &middot; {recOrder ? `Recording #${recOrder}` : "Recording"}{" "}
+                      ({d.source_transcript_layer})
                     </span>
-                    <span className="uppercase">{d.extraction_status}</span>
+                    <span className="uppercase text-violet-label">{d.extraction_status}</span>
                   </div>
-                  <div className="text-slate-600">
-                    Model: {d.llm_model ?? d.llm_provider} &middot; Grounded: {groundedCount} &middot; Rejected:{" "}
-                    {rejectedCount} &middot; Conflicts: {conflictCount} &middot;{" "}
+                  <div className="text-ink-muted">
+                    Model: {d.llm_model ?? d.llm_provider} &middot; Grounded: {groundedCount} &middot;
+                    Rejected: {rejectedCount} &middot; Conflicts: {conflictCount} &middot;{" "}
                     {new Date(d.created_at).toLocaleString()}
                   </div>
-                  {d.error_message && <div className="text-red-800">{d.error_message}</div>}
+                  {d.error_message && <div className="text-warning-ink">{d.error_message}</div>}
                 </li>
               );
             })}

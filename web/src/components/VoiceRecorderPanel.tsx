@@ -23,6 +23,8 @@ import {
 } from "../voice/recordingHelpers";
 import type { MicCoordinator, MicOwner } from "../voice/micCoordinator";
 import { formatVoiceErrorMessage } from "../voice/voiceErrors";
+import { LockIcon, MicIcon, StopCircleIcon, TrashIcon, UploadIcon } from "./ui/Icons";
+import { LilacCard, NoticeBanner, StatusPill } from "./ui/LilacPrimitives";
 
 export interface VoiceRecorderPanelHandle {
   startRecording: () => Promise<boolean>;
@@ -43,9 +45,14 @@ interface VoiceRecorderPanelProps {
   selectedCase: GrievanceCase | null;
   micCoordinator?: MicCoordinator;
   activeMicOwner?: MicOwner;
+  topicPrompt?: string | null;
+  autoStartRequestId?: number;
   onEnsureDraftCase: () => Promise<GrievanceCase>;
   onCaseUpdated: (updated: GrievanceCase) => void;
   onClearGlobalMessages?: () => void;
+  onRequestDeleteRecording?: (rec: VoiceRecording) => void;
+  onProceedToClarification?: () => void;
+  onProceedToReview?: () => void;
 }
 
 const LANGUAGE_OPTIONS: Array<{ value: string; label: string }> = [
@@ -105,9 +112,14 @@ export const VoiceRecorderPanel = forwardRef<VoiceRecorderPanelHandle, VoiceReco
       selectedCase,
       micCoordinator,
       activeMicOwner = "none",
+      topicPrompt = null,
+      autoStartRequestId = 0,
       onEnsureDraftCase,
       onCaseUpdated,
       onClearGlobalMessages,
+      onRequestDeleteRecording,
+      onProceedToClarification,
+      onProceedToReview,
     },
     ref
   ) {
@@ -319,6 +331,14 @@ export const VoiceRecorderPanel = forwardRef<VoiceRecorderPanelHandle, VoiceReco
     isBusy: () => recorderState === "recording" || uploading,
     hasPendingUnsavedClip: () => pendingClip !== null,
   }));
+
+  const handledAutoStartRef = useRef(0);
+  useEffect(() => {
+    if (autoStartRequestId > 0 && autoStartRequestId !== handledAutoStartRef.current) {
+      handledAutoStartRef.current = autoStartRequestId;
+      void startRecording();
+    }
+  }, [autoStartRequestId]);
 
   function stopRecording() {
     const recorder = mediaRecorderRef.current;
@@ -612,163 +632,222 @@ export const VoiceRecorderPanel = forwardRef<VoiceRecorderPanelHandle, VoiceReco
       id="voice-recorder-section"
       tabIndex={-1}
       aria-label="Voice Grievance Recording and Transcription"
-      className="rounded border border-slate-300 bg-white p-4 space-y-4 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+      className="space-y-5 focus:outline-none focus:ring-2 focus:ring-violet-action rounded-2xl"
     >
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-200 pb-3">
-        <div>
-          <h2 className="text-lg font-semibold flex items-center gap-2">
-            <span aria-hidden="true">🎙</span>
-            <span>Voice Grievance Recorder &amp; Sarvam Transcription</span>
-          </h2>
-          <p className="text-xs text-slate-600">
-            Speak in your own words (up to {maxDurationSeconds}s, {maxUploadMb} MB max). Review playback first — audio is never sent to Sarvam without your explicit consent.
-          </p>
-        </div>
-        <div className="text-xs text-right">
-          <span
-            className={`inline-block rounded px-2 py-0.5 font-medium ${
-              asrConfigured ? "bg-emerald-100 text-emerald-900" : "bg-amber-100 text-amber-900"
-            }`}
-          >
-            {asrConfigured
-              ? `Sarvam Ready (${capabilities?.asr.model ?? "saaras:v4"})`
-              : "Sarvam API Key Not Set"}
-          </span>
-          <div className="text-[11px] text-slate-500 mt-1">
-            Target case: {selectedCase ? `${selectedCase.case_code} (${selectedCase.status})` : "New draft auto-created on upload"}
+      {/* Stitch 02 Voice Recorder Header + Hero */}
+      <LilacCard className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <StatusPill tone={recorderState === "recording" ? "lilac" : "neutral"} dot>
+            {recorderState === "recording" ? "Voice Statement · Recording" : "Voice Statement"}
+          </StatusPill>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusPill tone={asrConfigured ? "success" : "lilac"}>
+              {asrConfigured
+                ? `Sarvam Ready (${capabilities?.asr.model ?? "saaras:v4"})`
+                : "Sarvam API Key Not Set"}
+            </StatusPill>
+            <span className="text-xs text-ink-muted">
+              {selectedCase ? `${selectedCase.case_code} (${selectedCase.status})` : "New draft on upload"}
+            </span>
           </div>
         </div>
-      </div>
 
-      {capabilities && !asrConfigured && (
-        <div
-          role="status"
-          className="rounded border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900"
-        >
-          <strong>Missing Sarvam API key ({capabilities.asr.status_message}):</strong> Actual AI
-          transcription requires a configured Sarvam API key on the server. You can still record,
-          replay, upload, and delete audio clips, or write a manual worker transcript (never labeled
-          as AI-generated).
+        <div className="text-center space-y-2 max-w-md mx-auto">
+          {topicPrompt && (
+            <div>
+              <StatusPill tone="lilac">Topic hint: {topicPrompt}</StatusPill>
+            </div>
+          )}
+          <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-ink">
+            Speak naturally in Hindi, English, or your local language
+          </h2>
+          <p className="text-sm text-ink-muted leading-relaxed">
+            Take your time (up to {maxDurationSeconds}s, {maxUploadMb} MB max). Review audio playback first &mdash;
+            nothing is sent to Sarvam without your explicit consent.
+          </p>
         </div>
-      )}
 
-      {!micSupported && (
-        <div className="rounded border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
-          Browser microphone recording is unavailable here (requires HTTPS or localhost with
-          MediaRecorder support). You can still attach a supported audio file (&le;{maxDurationSeconds}s, &le;{maxUploadMb} MB).
-        </div>
-      )}
+        {capabilities && !asrConfigured && (
+          <NoticeBanner tone="lilac">
+            <strong>Missing Sarvam API key ({capabilities.asr.status_message}):</strong> AI
+            transcription requires a configured Sarvam key. You can still record, replay, upload, and
+            delete audio clips, or write a manual worker transcript (never labeled as AI-generated).
+          </NoticeBanner>
+        )}
 
-      {voiceError && (
-        <div role="alert" className="rounded border border-red-300 bg-red-50 p-2.5 text-xs text-red-900">
-          {voiceError}
-        </div>
-      )}
+        {!micSupported && (
+          <NoticeBanner tone="warning">
+            Browser microphone recording is unavailable here (requires HTTPS or localhost with
+            MediaRecorder support). Attach an audio file (&le;{maxDurationSeconds}s, &le;{maxUploadMb} MB) below.
+          </NoticeBanner>
+        )}
 
-      {voiceStatus && (
-        <div role="status" className="rounded border border-emerald-300 bg-emerald-50 p-2.5 text-xs text-emerald-900">
-          {voiceStatus}
-        </div>
-      )}
+        {voiceError && (
+          <NoticeBanner tone="warning" role="alert">
+            {voiceError}
+          </NoticeBanner>
+        )}
 
-      {/* Primary Voice Recording Controls */}
-      <div className="rounded border border-slate-200 bg-slate-50 p-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          {recorderState !== "recording" ? (
-            <button
-              type="button"
-              data-testid="voice-start-recording-btn"
-              onClick={startRecording}
-              disabled={!micSupported || uploading || activeMicOwner === "clarification_recorder"}
-              className="rounded bg-rose-700 hover:bg-rose-800 disabled:bg-slate-300 px-4 py-2 text-sm font-medium text-white flex items-center gap-2"
-            >
-              <span aria-hidden="true">🎤</span>
-              <span>
-                {activeMicOwner === "clarification_recorder"
-                  ? "Mic Busy (Clarification)"
-                  : activeMicOwner === "voice_nav"
-                  ? "Start Recording (Hands Off Voice Nav)"
-                  : "Start Recording"}
+        {voiceStatus && <NoticeBanner tone="success">{voiceStatus}</NoticeBanner>}
+
+        {/* Concentric Lilac Aura Rings & Primary Mic Button */}
+        <div className="flex flex-col items-center justify-center py-3 space-y-4">
+          <div className="relative flex items-center justify-center w-56 h-56">
+            <div
+              aria-hidden="true"
+              className={`absolute inset-0 rounded-full bg-lilac-fixed/40 ${
+                recorderState === "recording" ? "animate-ping opacity-40" : "opacity-60"
+              }`}
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-4 rounded-full bg-lilac-tint/80 border border-lilac-ring/40"
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-8 rounded-full bg-surface-low shadow-inner"
+            />
+
+            {recorderState !== "recording" ? (
+              <button
+                type="button"
+                data-testid="voice-start-recording-btn"
+                onClick={() => void startRecording()}
+                disabled={!micSupported || uploading || activeMicOwner === "clarification_recorder"}
+                className="relative z-10 w-28 h-28 rounded-full bg-ink hover:bg-ink/90 disabled:bg-surface-dim text-lilac-ring shadow-lilac-hub flex flex-col items-center justify-center gap-1 active:scale-95 transition-transform focus:outline-none focus:ring-4 focus:ring-violet-action/40"
+              >
+                <MicIcon className="w-10 h-10" />
+                <span className="text-[11px] font-semibold tracking-wider uppercase text-white px-2 text-center leading-tight">
+                  {activeMicOwner === "clarification_recorder"
+                    ? "Mic Busy"
+                    : activeMicOwner === "voice_nav"
+                    ? "Start (Hand Off)"
+                    : "Start Recording"}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={stopRecording}
+                aria-label="Stop recording"
+                className="relative z-10 w-28 h-28 rounded-full bg-ink text-lilac-fixed shadow-lilac-hub flex flex-col items-center justify-center gap-1 active:scale-95 transition-transform focus:outline-none focus:ring-4 focus:ring-violet-action/40"
+              >
+                <StopCircleIcon className="w-10 h-10 text-warning-fill" />
+                <span className="text-[11px] font-semibold tracking-wider uppercase text-white">
+                  Recording
+                </span>
+              </button>
+            )}
+          </div>
+
+          <div className="text-center space-y-2">
+            <div className="text-4xl font-extrabold text-ink tabular-nums tracking-tight" data-testid="recording-timer">
+              {formatDuration(elapsedSeconds)}{" "}
+              <span className="text-base font-semibold text-ink-muted">
+                / {formatDuration(maxDurationSeconds)}
               </span>
-            </button>
-          ) : (
+            </div>
+
+            {recorderState === "recording" && (
+              <div
+                aria-hidden="true"
+                className="w-64 h-12 rounded-2xl bg-surface-low border border-surface-dim/70 px-4 flex items-center justify-between gap-1 mx-auto"
+              >
+                {[35, 65, 45, 85, 95, 70, 90, 60, 80, 50, 65, 40].map((h, i) => (
+                  <span
+                    key={i}
+                    className={`w-1.5 rounded-full animate-pulse ${
+                      i % 3 === 0 ? "bg-ink" : i % 3 === 1 ? "bg-violet-action" : "bg-lilac-ring"
+                    }`}
+                    style={{ height: `${h}%`, animationDuration: `${0.7 + (i % 4) * 0.2}s` }}
+                  />
+                ))}
+              </div>
+            )}
+
+            <div className="text-xs font-semibold text-ink-muted">
+              {recorderState === "recording"
+                ? "Listening to your voice..."
+                : recorderState === "stopped"
+                ? "Clip ready for review below"
+                : "Microphone idle"}
+            </div>
+          </div>
+        </div>
+
+        {/* Mint Reassurance Card */}
+        <div className="rounded-2xl bg-success-fill/70 border border-success-mint/60 p-3.5 text-xs text-success-ink leading-relaxed">
+          Take a quiet breath. After stopping, you can replay your voice, re-record, or edit the
+          transcript before extracting details.
+        </div>
+
+        {/* Thumb-friendly Primary Pill Actions + Audio Upload */}
+        <div className="flex flex-col gap-2.5">
+          {recorderState === "recording" && (
             <button
               type="button"
               onClick={stopRecording}
-              className="rounded bg-slate-900 hover:bg-slate-800 px-4 py-2 text-sm font-medium text-white flex items-center gap-2"
+              className="w-full min-h-[52px] rounded-full bg-ink hover:bg-ink/90 px-5 py-3 text-sm font-semibold text-white inline-flex items-center justify-center gap-2 shadow-lilac-sm"
             >
-              <span aria-hidden="true">⏹</span>
-              <span>Stop Recording</span>
+              <StopCircleIcon className="w-5 h-5" />
+              <span>Stop &amp; Review</span>
             </button>
           )}
 
-          <div className="text-xs space-y-0.5">
-            <div className="flex items-center gap-2 font-medium">
-              <span
-                className={`inline-block h-2.5 w-2.5 rounded-full ${
-                  recorderState === "recording"
-                    ? "bg-rose-600 animate-pulse"
-                    : recorderState === "stopped"
-                    ? "bg-emerald-600"
-                    : "bg-slate-400"
-                }`}
-              />
-              <span>
-                {recorderState === "recording"
-                  ? "Recording in progress..."
-                  : recorderState === "stopped"
-                  ? "Clip ready for review"
-                  : "Microphone idle"}
-              </span>
-            </div>
-            <div className="font-mono text-slate-700" data-testid="recording-timer">
-              {formatDuration(elapsedSeconds)} / {formatDuration(maxDurationSeconds)} max
-            </div>
-          </div>
+          <label className="w-full min-h-[48px] rounded-full bg-lilac-tint hover:bg-lilac-fixed px-5 py-2.5 text-xs font-semibold text-violet-label flex flex-wrap items-center justify-center gap-2 cursor-pointer transition-colors">
+            <UploadIcon className="w-4 h-4 shrink-0" />
+            <span>Attach audio file (&le;{maxDurationSeconds}s, &le;{maxUploadMb} MB):</span>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="audio/*,.webm,.ogg,.wav,.mp3,.m4a,.flac,.aac"
+              onChange={handleSelectAudioFile}
+              disabled={recorderState === "recording" || uploading}
+              className="text-xs max-w-[210px]"
+            />
+          </label>
         </div>
 
-        <label className="text-xs text-slate-700 flex flex-col gap-1">
-          <span>Or attach audio file (&le;{maxDurationSeconds}s, &le;{maxUploadMb} MB):</span>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="audio/*,.webm,.ogg,.wav,.mp3,.m4a,.flac,.aac"
-            onChange={handleSelectAudioFile}
-            disabled={recorderState === "recording" || uploading}
-            className="text-xs"
-          />
-        </label>
-      </div>
+        <div className="flex items-center justify-center gap-1.5 text-xs text-ink-muted">
+          <LockIcon className="w-3.5 h-3.5 text-violet-deep shrink-0" />
+          <span>Saved privately in your local Case Wallet; consent required for Sarvam &amp; Gemini.</span>
+        </div>
+      </LilacCard>
 
       {stoppedAtLimit && (
-        <div className="rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">
+        <NoticeBanner tone="warning">
           Recording reached the {maxDurationSeconds}-second maximum limit and stopped automatically
-          (recordings are never silently truncated). Listen below before uploading or re-record a shorter clip.
-        </div>
+          (recordings are never silently truncated). Listen below before uploading or re-record a
+          shorter clip.
+        </NoticeBanner>
       )}
 
       {/* Unsaved Recording Preview */}
       {pendingClip && (
-        <div className="rounded border border-blue-300 bg-blue-50 p-3 space-y-2.5">
+        <LilacCard className="border-violet-action/40 bg-lilac-tint/35 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="font-semibold text-blue-950">
-              Preview Clip ({pendingClip.source === "mic" ? "Microphone" : "Selected File"} &mdash; Not Uploaded Yet)
+            <div className="font-bold text-ink text-sm">
+              Preview Clip ({pendingClip.source === "mic" ? "Microphone" : "Selected File"} &mdash;
+              Not Uploaded Yet)
             </div>
-            <div className="text-blue-900">
+            <div className="text-ink-muted font-medium">
               {pendingClip.filename} &middot;{" "}
-              {pendingClip.durationSec !== null ? `${pendingClip.durationSec.toFixed(1)}s` : "duration checked on upload"}{" "}
+              {pendingClip.durationSec !== null
+                ? `${pendingClip.durationSec.toFixed(1)}s`
+                : "duration checked on upload"}{" "}
               &middot; {formatFileSize(pendingClip.blob.size)}
             </div>
           </div>
 
           <audio controls src={pendingClip.url} className="w-full" />
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2.5">
             <button
               type="button"
               onClick={handleUploadPendingClip}
               disabled={uploading}
-              className="rounded bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 px-3 py-1.5 text-xs font-medium text-white"
+              className="flex-1 min-h-[48px] rounded-full bg-ink hover:bg-ink/90 disabled:bg-surface-dim px-5 py-2.5 text-xs font-semibold text-white"
             >
               {uploading
                 ? "Validating & Uploading..."
@@ -780,48 +859,70 @@ export const VoiceRecorderPanel = forwardRef<VoiceRecorderPanelHandle, VoiceReco
               type="button"
               onClick={discardPendingClip}
               disabled={uploading}
-              className="rounded border border-slate-400 bg-white px-3 py-1.5 text-xs text-slate-800"
+              className="min-h-[48px] rounded-full bg-surface border border-surface-dim px-4 py-2 text-xs font-semibold text-ink"
             >
               Discard Clip
             </button>
           </div>
-        </div>
+        </LilacCard>
       )}
 
       {/* Stored Case Recordings & Sarvam Transcription Workflow */}
       {selectedCase && (
-        <div
-          id="saved-recordings-section"
-          tabIndex={-1}
-          className="space-y-3 pt-1 rounded focus:outline-none focus:ring-2 focus:ring-indigo-500"
-        >
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold">
+        <LilacCard id="saved-recordings-section" tabIndex={-1} className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-base font-bold text-ink">
               Saved Recordings for {selectedCase.case_code} ({recordings.length})
             </h3>
+            <div className="flex flex-wrap gap-2">
+              {onProceedToClarification && selectedCase.status === "draft" && (
+                <button
+                  type="button"
+                  onClick={onProceedToClarification}
+                  className="rounded-full bg-lilac-tint hover:bg-lilac-fixed px-3.5 py-1.5 text-xs font-semibold text-violet-label"
+                >
+                  Guided Questions &rarr;
+                </button>
+              )}
+              {onProceedToReview && (
+                <button
+                  type="button"
+                  onClick={onProceedToReview}
+                  className="rounded-full bg-surface-low hover:bg-surface-container px-3.5 py-1.5 text-xs font-semibold text-ink"
+                >
+                  Review Details &rarr;
+                </button>
+              )}
+            </div>
           </div>
 
           {recordings.length === 0 ? (
-            <p className="text-xs text-slate-600">
-              No voice recordings saved on this case yet. Click Start Recording above to speak your grievance.
+            <p className="text-xs text-ink-muted">
+              No voice recordings saved on this case yet. Tap Start Recording above to speak your
+              grievance.
             </p>
           ) : (
-            <ul className="space-y-3">
+            <ul className="space-y-4">
               {recordings.map((rec) => {
                 const isTranscribing = Boolean(transcribingIds[rec.id]);
                 const isDeleting = Boolean(deletingIds[rec.id]);
                 const isSavingTranscript = Boolean(savingTranscriptIds[rec.id]);
                 const isExtracting = Boolean(extractingIds[rec.id]);
                 const consentChecked = Boolean(consentByRec[rec.id]);
-                const recError = recordingErrors[rec.id] || (rec.transcription_status === "failed" ? rec.error_message : null);
-                const draftText = draftEdits[rec.id] ?? rec.worker_edited_transcript ?? rec.raw_transcript ?? "";
+                const recError =
+                  recordingErrors[rec.id] ||
+                  (rec.transcription_status === "failed" ? rec.error_message : null);
+                const draftText =
+                  draftEdits[rec.id] ?? rec.worker_edited_transcript ?? rec.raw_transcript ?? "";
                 const hasUnsavedTranscriptChanges =
                   draftEdits[rec.id] !== undefined &&
                   draftText.trim() !== (rec.worker_edited_transcript ?? "").trim();
                 const canSaveEdit =
                   draftText.trim().length > 0 &&
                   draftText.trim() !== (rec.worker_edited_transcript ?? "").trim();
-                const hasSavedEdited = Boolean(rec.worker_edited_transcript && rec.worker_edited_transcript.trim());
+                const hasSavedEdited = Boolean(
+                  rec.worker_edited_transcript && rec.worker_edited_transcript.trim()
+                );
                 const hasRawTranscript = Boolean(rec.raw_transcript && rec.raw_transcript.trim());
                 const selectedExtractLayer: "worker_edited_transcript" | "raw_transcript" =
                   extractLayerByRec[rec.id] === "raw_transcript" && hasRawTranscript
@@ -840,31 +941,39 @@ export const VoiceRecorderPanel = forwardRef<VoiceRecorderPanelHandle, VoiceReco
                 const extractConsent = Boolean(extractConsentByRec[rec.id]);
 
                 return (
-                  <li key={rec.id} className="rounded border border-slate-300 p-3 space-y-2.5 bg-slate-50">
+                  <li
+                    key={rec.id}
+                    className="rounded-2xl border border-surface-dim/80 bg-surface-low/60 p-4 space-y-3"
+                  >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="text-xs space-y-0.5">
-                        <div className="font-semibold text-slate-900">
+                        <div className="font-bold text-ink text-sm">
                           Recording #{rec.recording_order} &middot; {rec.original_filename}
                         </div>
-                        <div className="text-slate-600">
-                          {rec.measured_duration_sec.toFixed(1)}s &middot; {formatFileSize(rec.size_bytes)} &middot;{" "}
-                          {rec.mime_type}
+                        <div className="text-ink-muted">
+                          {rec.measured_duration_sec.toFixed(1)}s &middot;{" "}
+                          {formatFileSize(rec.size_bytes)} &middot; {rec.mime_type}
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                        <span className="rounded bg-slate-200 px-2 py-0.5 font-medium text-slate-800">
-                          Status: {rec.transcription_status}
-                        </span>
-                        <span className="rounded bg-indigo-100 px-2 py-0.5 font-medium text-indigo-900">
-                          {originLabel(rec.transcript_origin)}
-                        </span>
+                        <StatusPill
+                          tone={rec.transcription_status === "completed" ? "success" : "neutral"}
+                        >
+                          {rec.transcription_status}
+                        </StatusPill>
+                        <StatusPill tone="lilac">{originLabel(rec.transcript_origin)}</StatusPill>
                         <button
                           type="button"
-                          onClick={() => handleDeleteRecording(rec)}
+                          onClick={() =>
+                            onRequestDeleteRecording
+                              ? onRequestDeleteRecording(rec)
+                              : handleDeleteRecording(rec)
+                          }
                           disabled={isDeleting || isTranscribing}
-                          className="rounded border border-red-300 bg-white px-2 py-0.5 text-red-700 disabled:opacity-50"
+                          className="rounded-full border border-warning-ink/30 bg-surface px-3 py-1 font-semibold text-warning-ink hover:bg-warning-fill disabled:opacity-50 inline-flex items-center gap-1"
                         >
-                          {isDeleting ? "Deleting..." : "Delete Recording"}
+                          <TrashIcon className="w-3 h-3" />
+                          <span>{isDeleting ? "Deleting..." : "Delete"}</span>
                         </button>
                       </div>
                     </div>
@@ -877,26 +986,29 @@ export const VoiceRecorderPanel = forwardRef<VoiceRecorderPanelHandle, VoiceReco
                     />
 
                     {recError && (
-                      <div role="alert" className="rounded border border-red-300 bg-red-50 p-2 text-xs text-red-900">
+                      <NoticeBanner tone="warning" role="alert">
                         {recError}
-                      </div>
+                      </NoticeBanner>
                     )}
 
-                    {/* Consent-Gated Sarvam Transcription (only while no immutable raw_transcript exists) */}
+                    {/* Consent-Gated Sarvam Transcription */}
                     {rec.raw_transcript === null && (
-                      <div className="rounded border border-slate-200 bg-white p-2.5 space-y-2 text-xs">
-                        <div className="font-medium text-slate-900">
+                      <div className="rounded-2xl border border-surface-dim/70 bg-surface p-3.5 space-y-2.5 text-xs">
+                        <div className="font-bold text-ink text-sm">
                           Step 3: Approve &amp; Transcribe via Sarvam AI
                         </div>
-                        <label className="flex items-start gap-2 text-slate-800 cursor-pointer">
+                        <label className="flex items-start gap-2 text-ink cursor-pointer">
                           <input
                             type="checkbox"
                             checked={consentChecked}
                             disabled={isTranscribing}
                             onChange={(e) =>
-                              setConsentByRec((prev) => ({ ...prev, [rec.id]: e.target.checked }))
+                              setConsentByRec((prev) => ({
+                                ...prev,
+                                [rec.id]: e.target.checked,
+                              }))
                             }
-                            className="mt-0.5"
+                            className="mt-0.5 rounded"
                           />
                           <span>
                             I explicitly consent to sending Recording #{rec.recording_order} to Sarvam AI (
@@ -904,16 +1016,19 @@ export const VoiceRecorderPanel = forwardRef<VoiceRecorderPanelHandle, VoiceReco
                           </span>
                         </label>
 
-                        <div className="flex flex-wrap items-center gap-2">
-                          <label className="flex items-center gap-1.5 text-slate-700">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <label className="flex items-center gap-1.5 text-ink-muted font-medium">
                             <span>Language:</span>
                             <select
                               value={languageByRec[rec.id] ?? ""}
                               disabled={isTranscribing}
                               onChange={(e) =>
-                                setLanguageByRec((prev) => ({ ...prev, [rec.id]: e.target.value }))
+                                setLanguageByRec((prev) => ({
+                                  ...prev,
+                                  [rec.id]: e.target.value,
+                                }))
                               }
-                              className="rounded border border-slate-300 p-1 text-xs"
+                              className="rounded-full border border-surface-dim bg-surface px-3 py-1.5 text-xs text-ink"
                             >
                               {LANGUAGE_OPTIONS.map((opt) => (
                                 <option key={opt.value} value={opt.value}>
@@ -927,15 +1042,16 @@ export const VoiceRecorderPanel = forwardRef<VoiceRecorderPanelHandle, VoiceReco
                             type="button"
                             onClick={() => handleTranscribe(rec)}
                             disabled={!consentChecked || isTranscribing || !asrConfigured}
-                            className="rounded bg-indigo-700 hover:bg-indigo-800 disabled:bg-slate-300 px-3 py-1.5 font-medium text-white"
+                            className="min-h-[40px] rounded-full bg-ink hover:bg-ink/90 disabled:bg-surface-dim px-4 py-1.5 font-semibold text-white"
                           >
                             {isTranscribing ? "Transcribing via Sarvam..." : "Transcribe with Sarvam"}
                           </button>
                         </div>
 
                         {!asrConfigured && (
-                          <p className="text-[11px] text-amber-800">
-                            Sarvam transcription is unavailable until a Sarvam API key is configured on the server.
+                          <p className="text-[11px] text-ink-muted">
+                            Sarvam transcription is unavailable until a Sarvam API key is configured on
+                            the server.
                           </p>
                         )}
                       </div>
@@ -943,10 +1059,10 @@ export const VoiceRecorderPanel = forwardRef<VoiceRecorderPanelHandle, VoiceReco
 
                     {/* Immutable Original Sarvam Transcript */}
                     {rec.raw_transcript !== null && (
-                      <div className="rounded border border-emerald-300 bg-emerald-50 p-2.5 space-y-1 text-xs">
-                        <div className="flex flex-wrap items-center justify-between gap-2 font-semibold text-emerald-950">
+                      <div className="rounded-2xl border border-success-mint bg-success-fill/60 p-3.5 space-y-1.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-success-ink">
                           <span>Original Sarvam Transcript (Immutable &mdash; Read-Only)</span>
-                          <span className="font-normal text-[11px] text-emerald-900">
+                          <span className="font-medium text-[11px]">
                             {rec.asr_model ?? "saaras:v4"}
                             {rec.detected_language ? ` · Lang: ${rec.detected_language}` : ""}
                             {rec.asr_transcribed_at
@@ -956,7 +1072,7 @@ export const VoiceRecorderPanel = forwardRef<VoiceRecorderPanelHandle, VoiceReco
                         </div>
                         <p
                           data-testid={`raw-transcript-${rec.id}`}
-                          className="whitespace-pre-wrap rounded bg-white/80 p-2 text-slate-900 border border-emerald-200"
+                          className="whitespace-pre-wrap rounded-xl bg-surface p-3 text-ink border border-success-mint/50 leading-relaxed"
                         >
                           {rec.raw_transcript}
                         </p>
@@ -964,15 +1080,18 @@ export const VoiceRecorderPanel = forwardRef<VoiceRecorderPanelHandle, VoiceReco
                     )}
 
                     {/* Separate Worker-Edited / Manual Transcript */}
-                    <div className="rounded border border-slate-200 bg-white p-2.5 space-y-2 text-xs">
+                    <div className="rounded-2xl border border-surface-dim/70 bg-surface p-3.5 space-y-2 text-xs">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <label htmlFor={`transcript-edit-${rec.id}`} className="font-semibold text-slate-900">
+                        <label
+                          htmlFor={`transcript-edit-${rec.id}`}
+                          className="font-bold text-ink text-sm"
+                        >
                           {rec.raw_transcript !== null
                             ? "Worker-Edited Transcript (Separate Version)"
                             : "Manual Worker Transcript (Not AI-Generated)"}
                         </label>
                         {rec.worker_edited_at && (
-                          <span className="text-[11px] text-slate-500">
+                          <span className="text-[11px] text-ink-muted">
                             Saved {new Date(rec.worker_edited_at).toLocaleString()}
                           </span>
                         )}
@@ -990,11 +1109,11 @@ export const VoiceRecorderPanel = forwardRef<VoiceRecorderPanelHandle, VoiceReco
                             ? "Edit or clarify the transcript if needed. Saving creates a separate worker-edited version and leaves the original Sarvam transcript intact."
                             : "Optional: enter a manual transcript (labeled as manual worker entry, never as an AI transcript)."
                         }
-                        className="w-full rounded border border-slate-300 p-2 text-sm"
+                        className="w-full rounded-2xl border border-surface-dim bg-surface p-3 text-sm text-ink focus:border-violet-action focus:outline-none focus:ring-2 focus:ring-violet-action/25"
                       />
 
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[11px] text-slate-500">
+                        <span className="text-[11px] text-ink-muted">
                           {rec.raw_transcript !== null
                             ? "Original Sarvam transcript is never overwritten."
                             : "Manual text is never labeled as Sarvam AI output."}
@@ -1003,7 +1122,7 @@ export const VoiceRecorderPanel = forwardRef<VoiceRecorderPanelHandle, VoiceReco
                           type="button"
                           onClick={() => handleSaveTranscript(rec)}
                           disabled={!canSaveEdit || isSavingTranscript}
-                          className="rounded bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 px-3 py-1.5 font-medium text-white"
+                          className="min-h-[40px] rounded-full bg-lilac-tint hover:bg-lilac-fixed disabled:bg-surface-low disabled:text-ink-muted px-4 py-1.5 font-semibold text-violet-label"
                         >
                           {isSavingTranscript
                             ? "Saving..."
@@ -1016,36 +1135,32 @@ export const VoiceRecorderPanel = forwardRef<VoiceRecorderPanelHandle, VoiceReco
 
                     {/* Step 4: Consent & Approval-Gated Gemini Extraction */}
                     {(hasRawTranscript || hasSavedEdited) && (
-                      <div className="rounded border border-slate-300 bg-white p-2.5 space-y-2 text-xs">
+                      <div className="rounded-2xl border border-lilac-ring/60 bg-surface p-3.5 space-y-2.5 text-xs">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-semibold text-slate-900">
-                            Step 4: Extract Structured Case Details ({capabilities?.llm.model ?? "gemini-3.6-flash"})
+                          <span className="font-bold text-ink text-sm">
+                            Step 4: Extract Structured Case Details (
+                            {capabilities?.llm.model ?? "gemini-3.6-flash"})
                           </span>
-                          <span
-                            className={`rounded px-2 py-0.5 text-[11px] font-medium ${
-                              llmConfigured
-                                ? "bg-emerald-100 text-emerald-900"
-                                : "bg-amber-100 text-amber-900"
-                            }`}
-                          >
+                          <StatusPill tone={llmConfigured ? "success" : "lilac"}>
                             {llmConfigured ? "Gemini Ready" : "Gemini API Key Not Set"}
-                          </span>
+                          </StatusPill>
                         </div>
 
                         {!llmConfigured && (
-                          <p className="rounded border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-900">
+                          <NoticeBanner tone="lilac">
                             AI extraction is unavailable without a configured Gemini API key. Results
-                            are never fabricated; complete or edit the structured case fields manually
-                            in the review section below.
-                          </p>
+                            are never fabricated; complete or edit case fields manually in Review.
+                          </NoticeBanner>
                         )}
 
-                        <div className="space-y-1">
-                          <div className="font-medium text-slate-800">Select transcript version to extract from:</div>
+                        <div className="space-y-1.5">
+                          <div className="font-semibold text-ink">
+                            Select transcript version to extract from:
+                          </div>
                           <div className="flex flex-wrap gap-3">
                             <label
                               className={`inline-flex items-center gap-1.5 ${
-                                hasSavedEdited ? "cursor-pointer text-slate-900" : "text-slate-400"
+                                hasSavedEdited ? "cursor-pointer text-ink" : "text-ink-muted opacity-60"
                               }`}
                             >
                               <input
@@ -1069,7 +1184,7 @@ export const VoiceRecorderPanel = forwardRef<VoiceRecorderPanelHandle, VoiceReco
 
                             <label
                               className={`inline-flex items-center gap-1.5 ${
-                                hasRawTranscript ? "cursor-pointer text-slate-900" : "text-slate-400"
+                                hasRawTranscript ? "cursor-pointer text-ink" : "text-ink-muted opacity-60"
                               }`}
                             >
                               <input
@@ -1091,43 +1206,50 @@ export const VoiceRecorderPanel = forwardRef<VoiceRecorderPanelHandle, VoiceReco
                         </div>
 
                         {hasUnsavedTranscriptChanges && (
-                          <div className="text-[11px] text-amber-800">
-                            Note: You have unsaved text in the editor above. Click &ldquo;Save Edited Transcript&rdquo;
-                            first if you want extraction to use those edits.
+                          <div className="text-[11px] font-medium text-warning-ink">
+                            Note: You have unsaved text above. Click &ldquo;Save Edited
+                            Transcript&rdquo; first if you want extraction to use those edits.
                           </div>
                         )}
 
                         {canExtractFromLayer && (
-                          <div className="rounded bg-slate-50 border border-slate-200 p-2 text-[11px] text-slate-700">
-                            <span className="font-medium text-slate-900">Approved text preview:</span>{" "}
+                          <div className="rounded-xl bg-surface-low border border-surface-dim/60 p-2.5 text-[11px] text-ink-muted">
+                            <span className="font-semibold text-ink">Approved text preview:</span>{" "}
                             {extractSelectedText}
                           </div>
                         )}
 
-                        <label className="flex items-start gap-2 text-slate-800 cursor-pointer">
+                        <label className="flex items-start gap-2 text-ink cursor-pointer">
                           <input
                             type="checkbox"
                             checked={extractApproved}
                             disabled={isExtracting}
                             onChange={(e) =>
-                              setExtractApprovedByRec((prev) => ({ ...prev, [rec.id]: e.target.checked }))
+                              setExtractApprovedByRec((prev) => ({
+                                ...prev,
+                                [rec.id]: e.target.checked,
+                              }))
                             }
-                            className="mt-0.5"
+                            className="mt-0.5 rounded"
                           />
                           <span>
-                            I have reviewed the selected transcript version and approve it for structured case extraction.
+                            I have reviewed the selected transcript version and approve it for
+                            structured case extraction.
                           </span>
                         </label>
 
-                        <label className="flex items-start gap-2 text-slate-800 cursor-pointer">
+                        <label className="flex items-start gap-2 text-ink cursor-pointer">
                           <input
                             type="checkbox"
                             checked={extractConsent}
                             disabled={isExtracting}
                             onChange={(e) =>
-                              setExtractConsentByRec((prev) => ({ ...prev, [rec.id]: e.target.checked }))
+                              setExtractConsentByRec((prev) => ({
+                                ...prev,
+                                [rec.id]: e.target.checked,
+                              }))
                             }
-                            className="mt-0.5"
+                            className="mt-0.5 rounded"
                           />
                           <span>
                             I explicitly consent to send this approved transcript to Google Gemini (
@@ -1136,8 +1258,8 @@ export const VoiceRecorderPanel = forwardRef<VoiceRecorderPanelHandle, VoiceReco
                         </label>
 
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                          <span className="text-[11px] text-slate-500">
-                            Extraction drafts fields for review only &mdash; it never auto-confirms your case.
+                          <span className="text-[11px] text-ink-muted">
+                            Extraction drafts fields for review only &mdash; it never auto-confirms.
                           </span>
                           <button
                             type="button"
@@ -1149,7 +1271,7 @@ export const VoiceRecorderPanel = forwardRef<VoiceRecorderPanelHandle, VoiceReco
                               !extractConsent ||
                               isExtracting
                             }
-                            className="rounded bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 px-3 py-1.5 font-medium text-white"
+                            className="min-h-[44px] rounded-full bg-ink hover:bg-ink/90 disabled:bg-surface-dim px-5 py-2 font-semibold text-white"
                           >
                             {isExtracting ? "Extracting Case Details..." : "Extract Case Details"}
                           </button>
@@ -1161,7 +1283,7 @@ export const VoiceRecorderPanel = forwardRef<VoiceRecorderPanelHandle, VoiceReco
               })}
             </ul>
           )}
-        </div>
+        </LilacCard>
       )}
     </section>
   );

@@ -325,17 +325,17 @@ export const VoiceNavigationBar = forwardRef<VoiceNavigationBarHandle, VoiceNavi
       <aside
         aria-label="Opt-in Voice Navigation Controls"
         data-testid="voice-navigation-bar"
-        className="rounded-lg border border-stone-300 bg-white p-4 space-y-3 text-sm"
+        className="rounded-2xl border border-surface-dim/70 bg-surface p-4 shadow-lilac-sm space-y-3 text-sm"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="font-semibold text-stone-900">Voice Navigation</span>
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-bold text-ink">Voice Navigation</span>
             <span
               data-testid="voice-nav-status-pill"
-              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${statusBadge.toneClass}`}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${statusBadge.toneClass}`}
             >
               {listening && (
-                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-indigo-600 animate-pulse" />
+                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-violet-action animate-pulse" />
               )}
               <span>{statusBadge.label}</span>
             </span>
@@ -346,7 +346,7 @@ export const VoiceNavigationBar = forwardRef<VoiceNavigationBarHandle, VoiceNavi
               type="button"
               data-testid="voice-nav-help-btn"
               onClick={() => (showOnboarding ? handleDismissOnboarding() : handleOpenHelp())}
-              className="rounded-md border border-stone-300 bg-stone-50 hover:bg-stone-100 px-2.5 py-1.5 font-medium text-stone-800"
+              className="min-h-[38px] rounded-full border border-surface-dim bg-surface-low hover:bg-lilac-tint px-3 py-1.5 font-semibold text-ink transition-colors"
             >
               {showOnboarding ? "Hide voice guide" : "How voice navigation works"}
             </button>
@@ -355,7 +355,7 @@ export const VoiceNavigationBar = forwardRef<VoiceNavigationBarHandle, VoiceNavi
               type="button"
               data-testid="voice-nav-privacy-btn"
               onClick={() => setShowDisclosure((prev) => !prev)}
-              className="rounded-md border border-stone-300 bg-stone-50 hover:bg-stone-100 px-2.5 py-1.5 font-medium text-stone-800"
+              className="min-h-[38px] rounded-full border border-surface-dim bg-surface-low hover:bg-lilac-tint px-3 py-1.5 font-semibold text-ink transition-colors"
             >
               Privacy info
             </button>
@@ -369,7 +369,7 @@ export const VoiceNavigationBar = forwardRef<VoiceNavigationBarHandle, VoiceNavi
                   setNavError(null);
                   setShowDisclosure((prev) => !prev);
                 }}
-                className="rounded-md bg-indigo-700 hover:bg-indigo-800 disabled:bg-stone-300 px-3 py-1.5 font-medium text-white"
+                className="min-h-[38px] rounded-full bg-ink hover:bg-ink/90 disabled:bg-surface-dim px-3.5 py-1.5 font-semibold text-white transition-colors"
               >
                 Enable Voice Navigation
               </button>
@@ -381,7 +381,7 @@ export const VoiceNavigationBar = forwardRef<VoiceNavigationBarHandle, VoiceNavi
                     aria-pressed="true"
                     data-testid="voice-nav-stop-btn"
                     onClick={stopListening}
-                    className="rounded-md bg-stone-900 hover:bg-stone-800 px-3 py-1.5 font-medium text-white"
+                    className="min-h-[38px] rounded-full bg-ink hover:bg-ink/90 px-3.5 py-1.5 font-semibold text-white"
                   >
                     Stop Listening
                   </button>
@@ -391,7 +391,7 @@ export const VoiceNavigationBar = forwardRef<VoiceNavigationBarHandle, VoiceNavi
                     data-testid="voice-nav-start-btn"
                     disabled={!supported || recorderBusy}
                     onClick={startListening}
-                    className="rounded-md bg-indigo-700 hover:bg-indigo-800 disabled:bg-stone-300 px-3 py-1.5 font-medium text-white"
+                    className="min-h-[38px] rounded-full bg-violet-deep hover:opacity-95 disabled:bg-surface-dim px-3.5 py-1.5 font-semibold text-white"
                   >
                     Start Listening
                   </button>
@@ -400,7 +400,7 @@ export const VoiceNavigationBar = forwardRef<VoiceNavigationBarHandle, VoiceNavi
                   type="button"
                   data-testid="voice-nav-opt-out-btn"
                   onClick={handleOptOut}
-                  className="rounded-md border border-stone-300 bg-white hover:bg-stone-100 px-2.5 py-1.5 text-stone-800"
+                  className="min-h-[38px] rounded-full bg-lilac-tint hover:bg-lilac-fixed px-3 py-1.5 font-semibold text-violet-label"
                 >
                   Turn Off
                 </button>
@@ -410,7 +410,7 @@ export const VoiceNavigationBar = forwardRef<VoiceNavigationBarHandle, VoiceNavi
         </div>
 
         {!supported && (
-          <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 leading-relaxed">
+          <div className="rounded-2xl border border-lilac-ring/50 bg-lilac-tint/40 p-3 text-xs text-ink leading-relaxed">
             Browser voice recognition is unavailable here (supported mainly in desktop/Android Chrome and
             Edge over HTTPS or localhost, and not offline). Manual buttons and keyboard navigation work fully.
           </div>
@@ -419,17 +419,17 @@ export const VoiceNavigationBar = forwardRef<VoiceNavigationBarHandle, VoiceNavi
         {showDisclosure && (
           <div
             data-testid="voice-nav-privacy-disclosure"
-            className="rounded-md border border-indigo-200 bg-indigo-50/70 p-4 space-y-2.5 text-xs text-stone-800 leading-relaxed"
+            className="rounded-2xl border border-lilac-ring/60 bg-lilac-tint/45 p-4 space-y-2.5 text-xs text-ink leading-relaxed"
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="font-semibold text-indigo-950 text-sm">
+              <div className="font-bold text-ink text-sm">
                 Voice Navigation Privacy &amp; Microphone Disclosure
               </div>
               {optedIn && (
                 <button
                   type="button"
                   onClick={() => setShowDisclosure(false)}
-                  className="rounded border border-stone-300 bg-white px-2.5 py-1 text-xs text-stone-800"
+                  className="rounded-full border border-surface-dim bg-surface px-3 py-1 text-xs font-semibold text-ink"
                 >
                   Close
                 </button>
@@ -442,19 +442,19 @@ export const VoiceNavigationBar = forwardRef<VoiceNavigationBarHandle, VoiceNavi
               does not work offline or in all browsers).
             </p>
             <p>
-              Recognised commands remain strictly ephemeral — never saved to your case, timeline, or
-              storage — and are <strong>never</strong> sent to Sarvam AI or Google Gemini. Sensitive actions
+              Recognised commands remain strictly ephemeral &mdash; never saved to your case, timeline, or
+              storage &mdash; and are <strong>never</strong> sent to Sarvam AI or Google Gemini. Sensitive actions
               always require a second manual click.
             </p>
 
             {!optedIn && (
               <>
-                <label className="flex items-start gap-2 cursor-pointer text-stone-900 pt-1">
+                <label className="flex items-start gap-2 cursor-pointer text-ink pt-1">
                   <input
                     type="checkbox"
                     checked={disclosureAccepted}
                     onChange={(e) => setDisclosureAccepted(e.target.checked)}
-                    className="mt-0.5"
+                    className="mt-0.5 rounded"
                   />
                   <span>I understand and want to enable opt-in voice navigation.</span>
                 </label>
@@ -464,7 +464,7 @@ export const VoiceNavigationBar = forwardRef<VoiceNavigationBarHandle, VoiceNavi
                     data-testid="voice-nav-confirm-opt-in-btn"
                     disabled={!disclosureAccepted || recorderBusy}
                     onClick={handleConfirmOptIn}
-                    className="rounded-md bg-indigo-700 hover:bg-indigo-800 disabled:bg-stone-300 px-3 py-1.5 font-medium text-white"
+                    className="min-h-[40px] rounded-full bg-ink hover:bg-ink/90 disabled:bg-surface-dim px-4 py-1.5 font-semibold text-white"
                   >
                     Opt In &amp; Start Listening
                   </button>
@@ -474,7 +474,7 @@ export const VoiceNavigationBar = forwardRef<VoiceNavigationBarHandle, VoiceNavi
                       setShowDisclosure(false);
                       setDisclosureAccepted(false);
                     }}
-                    className="rounded-md border border-stone-300 bg-white px-3 py-1.5 text-stone-800"
+                    className="min-h-[40px] rounded-full bg-surface border border-surface-dim px-4 py-1.5 font-semibold text-ink"
                   >
                     Cancel
                   </button>
@@ -495,7 +495,7 @@ export const VoiceNavigationBar = forwardRef<VoiceNavigationBarHandle, VoiceNavi
           <div
             role="alert"
             data-testid="voice-nav-error"
-            className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-900 leading-relaxed"
+            className="rounded-2xl border border-warning-ink/25 bg-warning-fill p-3 text-xs text-warning-ink leading-relaxed"
           >
             {navError}
           </div>
@@ -507,7 +507,7 @@ export const VoiceNavigationBar = forwardRef<VoiceNavigationBarHandle, VoiceNavi
             role="status"
             aria-live="polite"
             data-testid="voice-nav-feedback"
-            className="rounded-md border border-stone-200 bg-stone-50 px-3 py-2 text-xs text-stone-800 flex flex-wrap justify-between gap-2"
+            className="rounded-2xl border border-surface-dim/60 bg-surface-low px-3.5 py-2 text-xs text-ink flex flex-wrap justify-between gap-2"
           >
             <span>
               {lastHeardPhrase ? (
@@ -516,7 +516,7 @@ export const VoiceNavigationBar = forwardRef<VoiceNavigationBarHandle, VoiceNavi
                 </>
               ) : null}
             </span>
-            {commandFeedback && <span className="font-medium text-stone-900">{commandFeedback}</span>}
+            {commandFeedback && <span className="font-semibold text-violet-label">{commandFeedback}</span>}
           </div>
         )}
       </aside>

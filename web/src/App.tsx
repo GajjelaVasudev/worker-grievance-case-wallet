@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   amendConfirmedCase,
   appendMilestone,
@@ -10,6 +10,7 @@ import {
   deleteEvidenceFile,
   deleteVoiceRecording,
   EvidenceCategory,
+  EvidenceItem,
   fetchCapabilities,
   fetchHealth,
   FieldProvenanceEntry,
@@ -22,15 +23,27 @@ import {
   uploadEvidenceFile,
   VoiceRecording,
 } from "./api/client";
-import { ExtractionReviewSection } from "./components/ExtractionReviewSection";
-import { FieldProvenanceHint } from "./components/FieldProvenanceHint";
+import { CaseDetailsTimelineView } from "./components/CaseDetailsTimelineView";
+import { CaseReviewView } from "./components/CaseReviewView";
 import { ClarificationPanel, type ClarificationPanelHandle } from "./components/ClarificationPanel";
+import { EvidenceWalletView } from "./components/EvidenceWalletView";
+import { HelpView } from "./components/HelpView";
+import { HomeView } from "./components/HomeView";
+import { MyCasesView } from "./components/MyCasesView";
 import { VoiceNavigationBar, type VoiceNavigationBarHandle } from "./components/VoiceNavigationBar";
 import { VoiceRecorderPanel, type VoiceRecorderPanelHandle } from "./components/VoiceRecorderPanel";
 import {
-  collectLatestRejectedClaims,
-  markFieldAsWorkerEdited,
-  recordingOrderMap,
+  ArrowBackIcon,
+  FolderIcon,
+  HelpIcon,
+  HomeIcon,
+  ShieldIcon,
+  SparklesIcon,
+  WalletIcon,
+} from "./components/ui/Icons";
+import { ConfirmationSheet, NoticeBanner, StatusPill } from "./components/ui/LilacPrimitives";
+import { usePwaLifecycle } from "./pwa/usePwaLifecycle";
+import {
   resolveConflictIntoDetails,
   sanitizeProvenanceMap,
 } from "./voice/extractionHelpers";
@@ -42,6 +55,27 @@ import {
   summarizeMissingCaseInformation,
   summarizeMissingEvidence,
 } from "./voice/voiceWorkflowHelpers";
+
+type AppView =
+  | "home"
+  | "cases"
+  | "help"
+  | "recorder"
+  | "clarification"
+  | "review"
+  | "evidence"
+  | "details";
+
+const VIEW_TITLES: Record<AppView, string> = {
+  home: "Home",
+  cases: "My Cases",
+  help: "Help & Privacy",
+  recorder: "Record Grievance",
+  clarification: "Clarify Details",
+  review: "Case Review",
+  evidence: "Evidence Wallet",
+  details: "Details & Timeline",
+};
 
 function emptyDetails(platform: PlatformName): PaymentDiscrepancyDetails {
   return {
@@ -75,7 +109,11 @@ function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [capabilities, setCapabilities] = useState<CapabilitiesResponse | null>(null);
   const [cases, setCases] = useState<GrievanceCase[]>([]);
+  const [casesLoading, setCasesLoading] = useState(true);
+  const [casesLoadError, setCasesLoadError] = useState<string | null>(null);
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
+  const [activeView, setActiveView] = useState<AppView>("home");
+  const [topicPrompt, setTopicPrompt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -136,14 +174,19 @@ function App() {
   const voiceRecorderRef = useRef<VoiceRecorderPanelHandle | null>(null);
   const clarificationRef = useRef<ClarificationPanelHandle | null>(null);
   const [activeMicOwner, setActiveMicOwner] = useState<MicOwner>("none");
-  const [currentSectionId, setCurrentSectionId] = useState<string>("voice-recorder-section");
-  const [navHistory, setNavHistory] = useState<Array<{ caseId: string | null; sectionId: string }>>([]);
+  const [currentSectionId, setCurrentSectionId] = useState<string>("home-section");
+  const [navHistory, setNavHistory] = useState<
+    Array<{ view: AppView; caseId: string | null; sectionId: string }>
+  >([]);
   const [repeatQuestionTrigger, setRepeatQuestionTrigger] = useState(0);
+  const [autoStartRecorderToken, setAutoStartRecorderToken] = useState(0);
+  const [autoStartClarifToken, setAutoStartClarifToken] = useState(0);
   const [highlightMissingEvidence, setHighlightMissingEvidence] = useState(false);
   const [pendingSensitiveAction, setPendingSensitiveAction] = useState<
     | { type: "confirm_case_details"; caseId: string; caseCode: string }
     | { type: "delete_recording"; caseId: string; caseCode: string; recording: VoiceRecording }
     | { type: "delete_case"; caseId: string; caseCode: string }
+    | { type: "delete_evidence"; caseId: string; caseCode: string; evidence: EvidenceItem }
     | null
   >(null);
 
@@ -152,6 +195,10 @@ function App() {
     hasSelectedCase: Boolean(selectedCase),
     currentSectionId,
   });
+
+  const isBusyRecording =
+    activeMicOwner === "case_recorder" || activeMicOwner === "clarification_recorder";
+  const pwa = usePwaLifecycle(isBusyRecording);
 
   useEffect(() => {
     return micCoordinator.subscribe((owner) => {
@@ -170,19 +217,30 @@ function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [pendingSensitiveAction]);
 
-  useEffect(() => {
+  const loadInitialData = useCallback(() => {
+    setCasesLoading(true);
+    setCasesLoadError(null);
     Promise.all([fetchHealth(), fetchCapabilities(), listCases()])
       .then(([healthData, capData, caseList]) => {
         setHealth(healthData);
         setCapabilities(capData);
         setCases(caseList);
-        if (caseList.length > 0) {
+        if (caseList.length > 0 && !selectedCaseId) {
           setSelectedCaseId(caseList[0].id);
         }
       })
       .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : "Failed to initialize application");
+        const msg = err instanceof Error ? err.message : "Failed to initialize application";
+        setCasesLoadError(msg);
+        setError(msg);
+      })
+      .finally(() => {
+        setCasesLoading(false);
       });
+  }, [selectedCaseId]);
+
+  useEffect(() => {
+    loadInitialData();
   }, []);
 
   useEffect(() => {
@@ -192,7 +250,10 @@ function App() {
 
   useEffect(() => {
     if (!selectedCase) return;
-    const active = selectedCase.confirmed_details ?? selectedCase.draft_details ?? emptyDetails(selectedCase.platform);
+    const active =
+      selectedCase.confirmed_details ??
+      selectedCase.draft_details ??
+      emptyDetails(selectedCase.platform);
     setEditPlatform(selectedCase.platform);
     setEditJurisdiction(selectedCase.jurisdiction_state ?? "");
     setEditTitle(selectedCase.summary_title ?? "");
@@ -201,7 +262,9 @@ function App() {
     setEditScheme(active.incentive_scheme_name ?? "");
     setEditExpected(active.expected_amount_inr !== null ? String(active.expected_amount_inr) : "");
     setEditReceived(active.received_amount_inr !== null ? String(active.received_amount_inr) : "");
-    setEditDiscrepancy(active.discrepancy_amount_inr !== null ? String(active.discrepancy_amount_inr) : "");
+    setEditDiscrepancy(
+      active.discrepancy_amount_inr !== null ? String(active.discrepancy_amount_inr) : ""
+    );
     setEditCurrency(active.currency ?? "");
     setEditWorkCompleted(active.work_completed_summary ?? "");
     setEditSupportContact(active.support_contact_summary ?? "");
@@ -241,22 +304,18 @@ function App() {
     };
   }
 
-  function editFieldWithProvenance(fieldName: string, setter: (v: string) => void, value: string) {
-    setter(value);
-    setDraftProvenance((prev) => markFieldAsWorkerEdited(prev, fieldName));
-  }
-
   async function handleEnsureVoiceDraftCase(): Promise<GrievanceCase> {
     if (selectedCase) return selectedCase;
     const created = await createPaymentCase({
       platform: "other",
       jurisdiction_state: null,
-      summary_title: null,
+      summary_title: topicPrompt,
       details: {
         ...emptyDetails("other"),
         platform: null,
       },
     });
+    setTopicPrompt(null);
     replaceCaseInList(created);
     return created;
   }
@@ -289,6 +348,7 @@ function App() {
       setNewScheme("");
       setNewDescription("");
       setStatusMessage(`Created draft ${created.case_code}. Review and confirm to lock facts.`);
+      navigateTo("review", created.id, "case-review-section");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to create draft case");
     }
@@ -355,7 +415,7 @@ function App() {
       });
       replaceCaseInList(confirmed);
       setConfirmNote("");
-      setStatusMessage(`Case ${confirmed.case_code} confirmed by worker.`);
+      setStatusMessage(`Case ${confirmed.case_code} confirmed locally by worker.`);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to confirm case");
     }
@@ -402,17 +462,6 @@ function App() {
     }
   }
 
-  async function handleDeleteEvidence(evidenceId: string) {
-    if (!selectedCase) return;
-    setError(null);
-    try {
-      const updated = await deleteEvidenceFile(selectedCase.id, evidenceId);
-      replaceCaseInList(updated);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to delete evidence");
-    }
-  }
-
   async function handleAppendMilestone(e: FormEvent) {
     e.preventDefault();
     if (!selectedCase) return;
@@ -452,6 +501,7 @@ function App() {
       setCases(remaining);
       setSelectedCaseId(remaining[0]?.id ?? null);
       setStatusMessage("Case and stored evidence deleted.");
+      navigateTo(remaining.length > 0 ? "cases" : "home", remaining[0]?.id ?? null, remaining.length > 0 ? "cases-list-section" : "home-section");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to delete case");
     }
@@ -464,24 +514,65 @@ function App() {
         el.scrollIntoView({ behavior: "smooth", block: "start" });
         el.focus({ preventScroll: true });
       }
-    }, 50);
+    }, 60);
   }
 
-  function navigateToScreen(nextCaseId: string | null, nextSectionId: string) {
-    if (selectedCaseId !== nextCaseId || currentSectionId !== nextSectionId) {
-      setNavHistory((prev) => [...prev, { caseId: selectedCaseId, sectionId: currentSectionId }]);
+  function navigateTo(nextView: AppView, nextCaseId: string | null, nextSectionId: string) {
+    if (
+      activeView !== nextView ||
+      selectedCaseId !== nextCaseId ||
+      currentSectionId !== nextSectionId
+    ) {
+      setNavHistory((prev) => [
+        ...prev,
+        { view: activeView, caseId: selectedCaseId, sectionId: currentSectionId },
+      ]);
     }
-    if (selectedCaseId !== nextCaseId || nextSectionId !== "evidence-checklist-section") {
+    if (nextCaseId !== selectedCaseId || nextSectionId !== "evidence-checklist-section") {
       setHighlightMissingEvidence(false);
     }
+    setActiveView(nextView);
     setSelectedCaseId(nextCaseId);
     setCurrentSectionId(nextSectionId);
     focusSection(nextSectionId);
   }
 
+  function handleGoBackAction() {
+    if (navHistory.length === 0) {
+      if (activeView !== "home") {
+        setActiveView("home");
+        setCurrentSectionId("home-section");
+        focusSection("home-section");
+        setStatusMessage("Returned to home overview.");
+      } else {
+        setStatusMessage("Already at the initial screen (no earlier navigation history).");
+      }
+      return;
+    }
+    const prev = navHistory[navHistory.length - 1];
+    const unsavedClarification =
+      selectedCase && prev.caseId !== selectedCase.id
+        ? clarificationRef.current?.getUnsavedReason()
+        : null;
+    if (unsavedClarification) {
+      setError(`${unsavedClarification} Finish or discard it before leaving this case.`);
+      return;
+    }
+    setNavHistory((list) => list.slice(0, -1));
+    setActiveView(prev.view);
+    setSelectedCaseId(prev.caseId);
+    setCurrentSectionId(prev.sectionId);
+    focusSection(prev.sectionId);
+    setStatusMessage("Returned to previous screen.");
+  }
+
   function focusEditableField(caseData: GrievanceCase, fieldElementId: string, label: string) {
-    if (selectedCase?.id !== caseData.id || currentSectionId !== "case-review-section") {
-      navigateToScreen(caseData.id, "case-review-section");
+    if (
+      activeView !== "review" ||
+      selectedCase?.id !== caseData.id ||
+      currentSectionId !== "case-review-section"
+    ) {
+      navigateTo("review", caseData.id, "case-review-section");
     }
     focusSection(fieldElementId);
     if (caseData.status !== "draft") {
@@ -489,7 +580,9 @@ function App() {
         `Focused ${label}. Because ${caseData.case_code} is already confirmed, saving changes requires entering an amendment reason below and clicking "Amend Confirmed Case".`
       );
     } else {
-      setStatusMessage(`Focused ${label} on ${caseData.case_code}. Update it manually and click Save Draft.`);
+      setStatusMessage(
+        `Focused ${label} on ${caseData.case_code}. Update it manually and click Save Draft.`
+      );
     }
   }
 
@@ -499,15 +592,15 @@ function App() {
 
     switch (command.id) {
       case "go_home":
-        navigateToScreen(selectedCase?.id ?? null, "home-section");
+        navigateTo("home", selectedCase?.id ?? null, "home-section");
         setStatusMessage("Returned to the home overview.");
         return;
 
       case "show_cases":
-        navigateToScreen(selectedCase?.id ?? null, "cases-list-section");
+        navigateTo("cases", selectedCase?.id ?? null, "cases-list-section");
         setStatusMessage(
           cases.length === 0
-            ? "Your case wallet is empty. Say \"Start a new complaint\" or click Start Recording to begin."
+            ? "Your case wallet is empty. Say \"Start a new complaint\" or tap Start Recording to begin."
             : `Showing your ${cases.length} local wallet ${cases.length === 1 ? "case" : "cases"}.`
         );
         return;
@@ -524,47 +617,36 @@ function App() {
           setError(`${unsaved} Save or discard your current clarification work before switching cases.`);
           return;
         }
-        navigateToScreen(cases[0].id, "case-review-section");
+        navigateTo("review", cases[0].id, "case-review-section");
         setStatusMessage(`Opened latest case ${cases[0].case_code}.`);
         return;
       }
 
       case "start_new_complaint": {
         if (voiceRecorderRef.current?.isBusy()) {
-          setError("Stop the active recording or wait for upload to finish before starting a new complaint.");
+          setError(
+            "Stop the active recording or wait for upload to finish before starting a new complaint."
+          );
           return;
         }
-        const unsavedClarification = selectedCase ? clarificationRef.current?.getUnsavedReason() : null;
+        const unsavedClarification = selectedCase
+          ? clarificationRef.current?.getUnsavedReason()
+          : null;
         if (unsavedClarification) {
           setError(`${unsavedClarification} Finish or discard it before starting a new complaint.`);
           return;
         }
-        navigateToScreen(null, "voice-recorder-section");
-        setStatusMessage("Ready to start a new complaint. Say \"Start recording\" or click Start Recording.");
+        setTopicPrompt(null);
+        navigateTo("recorder", null, "voice-recorder-section");
+        setStatusMessage(
+          "Ready to start a new complaint. Say \"Start recording\" or tap Start Recording."
+        );
         return;
       }
 
-      case "go_back": {
-        if (navHistory.length === 0) {
-          setStatusMessage("Already at the initial screen (no earlier navigation history).");
-          return;
-        }
-        const prev = navHistory[navHistory.length - 1];
-        const unsavedClarification =
-          selectedCase && prev.caseId !== selectedCase.id
-            ? clarificationRef.current?.getUnsavedReason()
-            : null;
-        if (unsavedClarification) {
-          setError(`${unsavedClarification} Finish or discard it before leaving this case.`);
-          return;
-        }
-        setNavHistory((list) => list.slice(0, -1));
-        setSelectedCaseId(prev.caseId);
-        setCurrentSectionId(prev.sectionId);
-        focusSection(prev.sectionId);
-        setStatusMessage("Returned to previous screen.");
+      case "go_back":
+        handleGoBackAction();
         return;
-      }
 
       case "help_me":
         voiceNavRef.current?.openHelp();
@@ -577,7 +659,7 @@ function App() {
           caseCode: selectedCase?.case_code ?? null,
           caseStatus: selectedCase?.status ?? null,
           currentSectionId,
-          clarificationOpen: clarifState?.open ?? false,
+          clarificationOpen: activeView === "clarification" && (clarifState?.open ?? false),
           clarificationHasActiveQuestion: clarifState?.hasQuestion ?? false,
           clarificationQuestionLabel: clarifState?.questionLabel ?? null,
           clarificationQuestionIsConflict: clarifState?.isConflict ?? false,
@@ -593,39 +675,58 @@ function App() {
         }
 
         if (decision.target === "clarification_recorder") {
-          focusSection("clarification-section");
-          const started = await clarificationRef.current?.startAnswerRecording();
+          if (activeView !== "clarification" && selectedCase) {
+            navigateTo("clarification", selectedCase.id, "clarification-section");
+          } else {
+            focusSection("clarification-section");
+          }
+          if (clarificationRef.current) {
+            const started = await clarificationRef.current.startAnswerRecording();
+            if (started) {
+              setStatusMessage(decision.announcement);
+            } else {
+              voiceNavRef.current?.reportFeedback(
+                "mic_error",
+                "Could not start clarification recording. Type your answer or click manually."
+              );
+            }
+          } else {
+            setAutoStartClarifToken((n) => n + 1);
+            setStatusMessage(decision.announcement);
+          }
+          return;
+        }
+
+        if (activeView !== "recorder") {
+          navigateTo("recorder", selectedCase?.id ?? null, "voice-recorder-section");
+        } else {
+          focusSection("voice-recorder-section");
+        }
+
+        if (voiceRecorderRef.current) {
+          const started = await voiceRecorderRef.current.startRecording();
           if (started) {
             setStatusMessage(decision.announcement);
           } else {
             voiceNavRef.current?.reportFeedback(
               "mic_error",
-              "Could not start clarification recording. You can still type your answer or use the manual button."
+              "Could not start voice recording. Check microphone release or tap Start Recording manually."
             );
           }
-          return;
-        }
-
-        focusSection("voice-recorder-section");
-        const started = await voiceRecorderRef.current?.startRecording();
-        if (started) {
-          setStatusMessage(decision.announcement);
         } else {
-          voiceNavRef.current?.reportFeedback(
-            "mic_error",
-            "Could not start voice recording. Check microphone release or click Start Recording manually."
-          );
+          setAutoStartRecorderToken((n) => n + 1);
+          setStatusMessage(decision.announcement);
         }
         return;
       }
 
       case "show_recordings":
         if (!activeOrFirst) {
-          navigateToScreen(null, "voice-recorder-section");
+          navigateTo("recorder", null, "voice-recorder-section");
           setStatusMessage("No case is open yet. Record or create a draft case first.");
           return;
         }
-        navigateToScreen(activeOrFirst.id, "saved-recordings-section");
+        navigateTo("recorder", activeOrFirst.id, "saved-recordings-section");
         setStatusMessage(
           activeOrFirst.voice_recordings.length === 0
             ? `${activeOrFirst.case_code} has no saved recordings yet.`
@@ -638,8 +739,8 @@ function App() {
           setStatusMessage("No active case selected to repeat a clarification question.");
           return;
         }
-        if (selectedCase?.id !== activeOrFirst.id) {
-          navigateToScreen(activeOrFirst.id, "clarification-section");
+        if (activeView !== "clarification" || selectedCase?.id !== activeOrFirst.id) {
+          navigateTo("clarification", activeOrFirst.id, "clarification-section");
         } else {
           setCurrentSectionId("clarification-section");
           focusSection("clarification-section");
@@ -652,8 +753,8 @@ function App() {
           setStatusMessage("No active case selected for clarification questions.");
           return;
         }
-        if (selectedCase?.id !== activeOrFirst.id) {
-          navigateToScreen(activeOrFirst.id, "clarification-section");
+        if (activeView !== "clarification" || selectedCase?.id !== activeOrFirst.id) {
+          navigateTo("clarification", activeOrFirst.id, "clarification-section");
         } else {
           setCurrentSectionId("clarification-section");
           focusSection("clarification-section");
@@ -670,8 +771,8 @@ function App() {
           setStatusMessage("No active case selected to revisit a previous answer.");
           return;
         }
-        if (selectedCase?.id !== activeOrFirst.id) {
-          navigateToScreen(activeOrFirst.id, "clarification-section");
+        if (activeView !== "clarification" || selectedCase?.id !== activeOrFirst.id) {
+          navigateTo("clarification", activeOrFirst.id, "clarification-section");
         } else {
           setCurrentSectionId("clarification-section");
           focusSection("clarification-section");
@@ -686,7 +787,8 @@ function App() {
         }
         clarificationRef.current?.finishAnswering();
         if (!clarificationRef.current?.getUnsavedReason()) {
-          navigateToScreen(
+          navigateTo(
+            "review",
             activeOrFirst.id,
             activeOrFirst.status === "draft" ? "pre-confirmation-summary" : "case-review-section"
           );
@@ -698,7 +800,7 @@ function App() {
           setStatusMessage("No cases exist yet. Start a new complaint first.");
           return;
         }
-        navigateToScreen(activeOrFirst.id, "case-review-section");
+        navigateTo("details", activeOrFirst.id, "case-timeline-section");
         return;
 
       case "show_case_timeline":
@@ -706,7 +808,7 @@ function App() {
           setStatusMessage("No cases exist yet to view a timeline.");
           return;
         }
-        navigateToScreen(activeOrFirst.id, "case-timeline-section");
+        navigateTo("details", activeOrFirst.id, "case-timeline-section");
         setStatusMessage(
           `Showing ${activeOrFirst.timeline.length} timeline event(s) for ${activeOrFirst.case_code}.`
         );
@@ -718,7 +820,7 @@ function App() {
           return;
         }
         setHighlightMissingEvidence(false);
-        navigateToScreen(activeOrFirst.id, "evidence-checklist-section");
+        navigateTo("evidence", activeOrFirst.id, "evidence-checklist-section");
         return;
 
       case "show_missing_evidence":
@@ -726,8 +828,8 @@ function App() {
           setStatusMessage("No cases exist yet. Create or open a case to check missing evidence.");
           return;
         }
+        navigateTo("evidence", activeOrFirst.id, "evidence-checklist-section");
         setHighlightMissingEvidence(true);
-        navigateToScreen(activeOrFirst.id, "evidence-checklist-section");
         setStatusMessage(summarizeMissingEvidence(activeOrFirst));
         return;
 
@@ -736,7 +838,7 @@ function App() {
           setStatusMessage("Create or open a case first before adding evidence files.");
           return;
         }
-        navigateToScreen(activeOrFirst.id, "evidence-upload-form");
+        navigateTo("evidence", activeOrFirst.id, "evidence-upload-form");
         focusSection("evidence-category-select");
         setStatusMessage(
           "Evidence upload form focused. Browser security requires clicking Choose File manually, then click Upload Evidence."
@@ -744,7 +846,7 @@ function App() {
         return;
 
       case "add_voice_note":
-        navigateToScreen(selectedCase?.id ?? null, "voice-recorder-section");
+        navigateTo("recorder", selectedCase?.id ?? null, "voice-recorder-section");
         setStatusMessage(
           "Opened the voice recorder without starting the microphone. Say \"Start recording\" or click Start Recording when ready."
         );
@@ -755,7 +857,8 @@ function App() {
           setStatusMessage("No cases exist yet to review.");
           return;
         }
-        navigateToScreen(
+        navigateTo(
+          "review",
           activeOrFirst.id,
           activeOrFirst.status === "draft" ? "pre-confirmation-summary" : "case-review-section"
         );
@@ -790,7 +893,8 @@ function App() {
           setStatusMessage("No cases exist yet. Start a new complaint or open a case first.");
           return;
         }
-        navigateToScreen(
+        navigateTo(
+          activeOrFirst.status === "draft" ? "clarification" : "review",
           activeOrFirst.id,
           activeOrFirst.status === "draft" ? "clarification-section" : "case-review-section"
         );
@@ -806,8 +910,8 @@ function App() {
           setStatusMessage(`Case ${activeOrFirst.case_code} is already confirmed.`);
           return;
         }
-        if (selectedCase?.id !== activeOrFirst.id) {
-          navigateToScreen(activeOrFirst.id, "case-review-section");
+        if (activeView !== "review" || selectedCase?.id !== activeOrFirst.id) {
+          navigateTo("review", activeOrFirst.id, "case-review-section");
         }
         // Sensitive action: NEVER confirm automatically; open explicit button prompt.
         setPendingSensitiveAction({
@@ -885,6 +989,18 @@ function App() {
       return;
     }
 
+    if (action.type === "delete_evidence") {
+      setError(null);
+      try {
+        const updated = await deleteEvidenceFile(action.caseId, action.evidence.id);
+        replaceCaseInList(updated);
+        setStatusMessage(`Deleted evidence file ${action.evidence.original_filename}.`);
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : "Failed to delete evidence");
+      }
+      return;
+    }
+
     if (action.type === "delete_recording") {
       setError(null);
       setStatusMessage(null);
@@ -900,237 +1016,342 @@ function App() {
     }
   }
 
+  const isTopLevelTab = activeView === "home" || activeView === "cases" || activeView === "help";
+
   return (
-    <main
-      id="home-section"
-      tabIndex={-1}
-      className="mx-auto max-w-5xl p-4 sm:p-6 space-y-6 focus:outline-none"
-    >
-      <header className="border-b border-slate-300 pb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">
-            {capabilities?.app_name ?? "Worker Grievance Case Wallet"}
-          </h1>
-          <p className="text-sm text-slate-600">
-            Phase 3: Voice-First Grievance Recording, Sarvam Transcription &amp; Evidence Wallet
-          </p>
-        </div>
-        <div className="text-xs text-slate-700 space-y-1 text-right">
-          <div>
-            Health: {health ? `${health.status} (DB: ${health.database}, Storage: ${health.storage})` : "Checking..."}
+    <div className="min-h-screen bg-canvas text-ink flex flex-col">
+      {/* Sticky Lilac Meadow App Header */}
+      <header className="sticky top-0 z-40 bg-canvas/90 backdrop-blur-xl pt-safe border-b border-surface-container shadow-[0_1px_12px_rgba(31,33,46,0.04)]">
+        <div className="mx-auto max-w-6xl h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-3 min-w-0">
+            {isTopLevelTab ? (
+              <div className="w-10 h-10 rounded-full bg-lilac-tint text-violet-deep flex items-center justify-center shrink-0">
+                <WalletIcon className="w-5 h-5" />
+              </div>
+            ) : (
+              <button
+                type="button"
+                aria-label="Go back"
+                onClick={handleGoBackAction}
+                className="w-11 h-11 -ml-2 rounded-full flex items-center justify-center text-ink hover:bg-surface-container active:scale-95 transition-all shrink-0"
+              >
+                <ArrowBackIcon className="w-5 h-5" />
+              </button>
+            )}
+
+            <div className="min-w-0">
+              <div className="text-sm sm:text-base font-bold text-ink truncate leading-tight">
+                {isTopLevelTab
+                  ? capabilities?.app_name ?? "Case Wallet"
+                  : VIEW_TITLES[activeView]}
+              </div>
+              <div className="text-xs text-ink-muted truncate">
+                {isTopLevelTab
+                  ? VIEW_TITLES[activeView]
+                  : selectedCase
+                  ? `${selectedCase.case_code} · ${selectedCase.platform}`
+                  : "New Draft Grievance"}
+              </div>
+            </div>
           </div>
-          <div>
-            ASR: {capabilities?.asr.status_code ?? "..."} | LLM: {capabilities?.llm.status_code ?? "..."}
+
+          <div className="flex items-center gap-2 shrink-0">
+            {pwa.canInstall && !pwa.isStandalone && (
+              <button
+                type="button"
+                data-testid="pwa-install-btn"
+                onClick={() => void pwa.triggerInstall()}
+                className="min-h-[38px] rounded-full bg-lilac-tint hover:bg-lilac-fixed px-3 py-1.5 text-xs font-semibold text-violet-label inline-flex items-center gap-1"
+              >
+                <SparklesIcon className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Install App</span>
+                <span className="sm:hidden">Install</span>
+              </button>
+            )}
+            <StatusPill tone={pwa.online ? "success" : "warning"}>
+              {pwa.online ? "Online" : "Offline"}
+            </StatusPill>
           </div>
         </div>
       </header>
 
-      {error && (
-        <div role="alert" className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</div>
-      )}
-      {statusMessage && (
-        <div role="status" aria-live="polite" className="rounded border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900">
-          {statusMessage}
-        </div>
-      )}
-
-      <VoiceNavigationBar
-        ref={voiceNavRef}
-        micCoordinator={micCoordinator}
-        activeMicOwner={activeMicOwner}
-        screenContext={screenContext}
-        onCommand={handleVoiceCommand}
-      />
-
-      {pendingSensitiveAction && (
-        <div
-          role="alertdialog"
-          aria-modal="false"
-          aria-label="Sensitive Action Explicit Confirmation"
-          data-testid="sensitive-voice-action-dialog"
-          className="rounded border-2 border-orange-500 bg-orange-50 p-4 space-y-2 text-xs text-orange-950"
-        >
-          <div className="text-sm font-semibold">
-            {pendingSensitiveAction.type === "confirm_case_details"
-              ? `Confirm Case Details for ${pendingSensitiveAction.caseCode}?`
-              : pendingSensitiveAction.type === "delete_case"
-              ? `Delete Case ${pendingSensitiveAction.caseCode} Permanently?`
-              : `Delete Recording #${pendingSensitiveAction.recording.recording_order} from ${pendingSensitiveAction.caseCode}?`}
-          </div>
-          <p>
-            {pendingSensitiveAction.type === "confirm_case_details"
-              ? "Voice commands cannot finalize confirmation automatically. Click below only if you reviewed the summary and want to confirm these details locally."
-              : pendingSensitiveAction.type === "delete_case"
-              ? "Deleting a case permanently removes all saved details, evidence files, voice recordings, and timeline events for this case."
-              : `Voice commands cannot delete recordings automatically. File: ${pendingSensitiveAction.recording.original_filename} (${pendingSensitiveAction.recording.measured_duration_sec.toFixed(1)}s).`}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={executePendingSensitiveAction}
-              className={`rounded px-3 py-1.5 font-medium text-white ${
-                pendingSensitiveAction.type === "confirm_case_details"
-                  ? "bg-emerald-700 hover:bg-emerald-800"
-                  : "bg-red-700 hover:bg-red-800"
-              }`}
+      {/* Main Responsive Container (Intentional Desktop Rail + Mobile Stack) */}
+      <div className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 pt-5 pb-28 lg:pb-12">
+        <div className="lg:flex lg:items-start lg:gap-8">
+          {/* Desktop Left Rail */}
+          <aside className="hidden lg:flex lg:flex-col lg:w-72 shrink-0 gap-4 sticky top-24">
+            <nav
+              aria-label="Primary navigation"
+              className="rounded-2xl bg-surface border border-surface-dim/70 shadow-lilac-card p-3 space-y-1.5"
             >
-              {pendingSensitiveAction.type === "confirm_case_details"
-                ? "Confirm Case Details Now"
-                : pendingSensitiveAction.type === "delete_case"
-                ? "Delete Case Permanently"
-                : "Delete Recording Permanently"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setPendingSensitiveAction(null)}
-              className="rounded border border-slate-400 bg-white px-3 py-1.5 text-slate-900"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
+              {[
+                { id: "home" as const, label: "Home", icon: <HomeIcon className="w-4 h-4" /> },
+                {
+                  id: "cases" as const,
+                  label: `My Cases (${cases.length})`,
+                  icon: <FolderIcon className="w-4 h-4" />,
+                },
+                {
+                  id: "help" as const,
+                  label: "Help & Privacy",
+                  icon: <HelpIcon className="w-4 h-4" />,
+                },
+              ].map((tab) => {
+                const active = activeView === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() =>
+                      navigateTo(
+                        tab.id,
+                        selectedCase?.id ?? null,
+                        tab.id === "cases" ? "cases-list-section" : "home-section"
+                      )
+                    }
+                    className={`w-full min-h-[44px] rounded-full px-4 py-2.5 text-sm font-semibold flex items-center gap-3 transition-colors ${
+                      active
+                        ? "bg-ink text-white shadow-lilac-sm"
+                        : "text-ink hover:bg-surface-low"
+                    }`}
+                  >
+                    {tab.icon}
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <section className="space-y-4">
-          <form onSubmit={handleCreateDraft} className="rounded border border-slate-300 bg-white p-4 space-y-3">
-            <h2 className="font-semibold">New Payment Discrepancy (Draft)</h2>
-            <p className="text-xs text-slate-600">Leave unknown fields blank — they remain null.</p>
-            <label className="block text-xs font-medium">
-              Platform
-              <select
-                value={newPlatform}
-                onChange={(e) => setNewPlatform(e.target.value as PlatformName)}
-                className="mt-1 w-full rounded border border-slate-300 p-1.5 text-sm"
-              >
-                <option value="swiggy">Swiggy</option>
-                <option value="zomato">Zomato</option>
-                <option value="rapido">Rapido</option>
-                <option value="uber">Uber</option>
-                <option value="other">Other</option>
-              </select>
-            </label>
-            <input
-              type="text"
-              placeholder="Summary title (optional)"
-              value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
-              className="w-full rounded border border-slate-300 p-1.5 text-sm"
-            />
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="text"
-                placeholder="City (optional)"
-                value={newCity}
-                onChange={(e) => setNewCity(e.target.value)}
-                className="rounded border border-slate-300 p-1.5 text-sm"
-              />
-              <input
-                type="text"
-                placeholder="Payout cycle"
-                value={newCycleRaw}
-                onChange={(e) => setNewCycleRaw(e.target.value)}
-                className="rounded border border-slate-300 p-1.5 text-sm"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="number"
-                min="0"
-                step="any"
-                placeholder="Expected INR"
-                value={newExpected}
-                onChange={(e) => setNewExpected(e.target.value)}
-                className="rounded border border-slate-300 p-1.5 text-sm"
-              />
-              <input
-                type="number"
-                min="0"
-                step="any"
-                placeholder="Received INR"
-                value={newReceived}
-                onChange={(e) => setNewReceived(e.target.value)}
-                className="rounded border border-slate-300 p-1.5 text-sm"
-              />
-            </div>
-            <input
-              type="text"
-              placeholder="Incentive scheme name (optional)"
-              value={newScheme}
-              onChange={(e) => setNewScheme(e.target.value)}
-              className="w-full rounded border border-slate-300 p-1.5 text-sm"
-            />
-            <textarea
-              placeholder="Describe the payment / incentive issue"
-              value={newDescription}
-              onChange={(e) => setNewDescription(e.target.value)}
-              rows={2}
-              className="w-full rounded border border-slate-300 p-1.5 text-sm"
-            />
-            <button
-              type="submit"
-              className="w-full rounded bg-slate-900 px-3 py-2 text-sm font-medium text-white"
-            >
-              Create Draft Case
-            </button>
-          </form>
-
-          <div
-            id="cases-list-section"
-            tabIndex={-1}
-            className="rounded border border-slate-300 bg-white p-4 space-y-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-          >
-            <h2 className="font-semibold">Local Wallet Cases ({cases.length})</h2>
-            {cases.length === 0 ? (
-              <p className="text-xs text-slate-600">No cases yet. Create a draft above.</p>
-            ) : (
-              <ul className="space-y-2">
-                {cases.map((c) => (
-                  <li key={c.id}>
+            {/* Case Step Navigation on Desktop when inside a case/recorder */}
+            <div className="rounded-2xl bg-surface border border-surface-dim/70 shadow-lilac-card p-4 space-y-2.5">
+              <div className="text-xs font-bold uppercase tracking-wider text-ink-muted">
+                {selectedCase ? `${selectedCase.case_code} Workflow` : "Grievance Workflow"}
+              </div>
+              <div className="space-y-1.5 text-xs">
+                {[
+                  { view: "recorder" as const, label: "1. Voice Statement", section: "voice-recorder-section", requiresCase: false },
+                  { view: "clarification" as const, label: "2. Guided Questions", section: "clarification-section", requiresCase: true },
+                  { view: "review" as const, label: "3. Review & Confirm", section: "case-review-section", requiresCase: true },
+                  { view: "evidence" as const, label: "4. Evidence Wallet", section: "evidence-checklist-section", requiresCase: true },
+                  { view: "details" as const, label: "5. Routing & Timeline", section: "case-timeline-section", requiresCase: true },
+                ].map((step) => {
+                  const disabled = step.requiresCase && !selectedCase;
+                  const active = activeView === step.view;
+                  return (
                     <button
+                      key={step.view}
                       type="button"
-                      onClick={() => navigateToScreen(c.id, "case-review-section")}
-                      className={`w-full text-left rounded border p-2 text-xs ${
-                        selectedCase?.id === c.id
-                          ? "border-slate-900 bg-slate-100"
-                          : "border-slate-200 hover:bg-slate-50"
+                      disabled={disabled}
+                      onClick={() =>
+                        navigateTo(step.view, selectedCase?.id ?? null, step.section)
+                      }
+                      className={`w-full min-h-[38px] rounded-full px-3.5 py-1.5 text-left font-semibold transition-colors ${
+                        active
+                          ? "bg-lilac-tint text-violet-label"
+                          : disabled
+                          ? "text-ink-muted/50 cursor-not-allowed"
+                          : "text-ink hover:bg-surface-low"
                       }`}
                     >
-                      <div className="font-semibold flex justify-between">
-                        <span>{c.case_code}</span>
-                        <span className="uppercase">{c.status}</span>
-                      </div>
-                      <div className="text-slate-700 capitalize">{c.platform} &middot; {c.summary_title ?? "Untitled"}</div>
+                      {step.label}
                     </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </section>
-
-        <section className="lg:col-span-2 space-y-4">
-          <VoiceRecorderPanel
-            ref={voiceRecorderRef}
-            capabilities={capabilities}
-            selectedCase={selectedCase}
-            micCoordinator={micCoordinator}
-            activeMicOwner={activeMicOwner}
-            onEnsureDraftCase={handleEnsureVoiceDraftCase}
-            onCaseUpdated={replaceCaseInList}
-            onClearGlobalMessages={() => {
-              setError(null);
-              setStatusMessage(null);
-            }}
-          />
-
-          {!selectedCase ? (
-            <div className="rounded border border-slate-300 bg-white p-6 text-sm text-slate-600">
-              Select or create a Payment / Incentive Discrepancy case to review details, upload evidence,
-              check verified routing, and track its timeline.
+                  );
+                })}
+              </div>
             </div>
-          ) : (
-            <>
+
+            <div className="rounded-2xl bg-surface-low border border-surface-dim/60 p-4 text-xs text-ink-muted space-y-1">
+              <div className="font-bold text-ink flex items-center gap-1.5">
+                <ShieldIcon className="w-4 h-4 text-success-ink" />
+                <span>Local Wallet Status</span>
+              </div>
+              <div>
+                API: {health ? `${health.status} (${health.database})` : "Checking..."}
+              </div>
+              <div>
+                ASR: {capabilities?.asr.status_code ?? "..."} &middot; LLM:{" "}
+                {capabilities?.llm.status_code ?? "..."}
+              </div>
+            </div>
+          </aside>
+
+          {/* Main Active Column */}
+          <main className="flex-1 min-w-0 max-w-3xl mx-auto w-full space-y-5">
+            {/* PWA Offline / Update Notifications */}
+            {!pwa.online && (
+              <NoticeBanner tone="warning" testId="pwa-offline-banner">
+                <strong>You are offline.</strong> You can inspect this app interface, but creating
+                cases, uploading audio, Sarvam transcription, Gemini extraction, and evidence uploads
+                require internet connectivity.
+              </NoticeBanner>
+            )}
+
+            {pwa.updateAvailable && !isBusyRecording && (
+              <NoticeBanner tone="lilac" testId="pwa-update-banner">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span>A newer version of Case Wallet is ready.</span>
+                  <button
+                    type="button"
+                    onClick={pwa.applyUpdate}
+                    className="rounded-full bg-ink px-4 py-1 text-xs font-semibold text-white"
+                  >
+                    Refresh App
+                  </button>
+                </div>
+              </NoticeBanner>
+            )}
+
+            {/* Case Step Switcher Pill Rail (Mobile & Tablet workflow navigation) */}
+            {!isTopLevelTab && (
+              <div className="lg:hidden flex items-center gap-1.5 overflow-x-auto pb-1">
+                {[
+                  { view: "recorder" as const, label: "Record", section: "voice-recorder-section", requiresCase: false },
+                  { view: "clarification" as const, label: "Clarify", section: "clarification-section", requiresCase: true },
+                  { view: "review" as const, label: "Review", section: "case-review-section", requiresCase: true },
+                  { view: "evidence" as const, label: "Evidence", section: "evidence-checklist-section", requiresCase: true },
+                  { view: "details" as const, label: "Timeline", section: "case-timeline-section", requiresCase: true },
+                ].map((step) => {
+                  const disabled = step.requiresCase && !selectedCase;
+                  const active = activeView === step.view;
+                  return (
+                    <button
+                      key={step.view}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => navigateTo(step.view, selectedCase?.id ?? null, step.section)}
+                      className={`min-h-[38px] whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors shrink-0 ${
+                        active
+                          ? "bg-ink text-white"
+                          : disabled
+                          ? "bg-surface-low text-ink-muted/50"
+                          : "bg-lilac-tint/60 text-violet-label"
+                      }`}
+                    >
+                      {step.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Always-Accessible Opt-In Voice Navigation Bar */}
+            <VoiceNavigationBar
+              ref={voiceNavRef}
+              micCoordinator={micCoordinator}
+              activeMicOwner={activeMicOwner}
+              screenContext={screenContext}
+              onCommand={handleVoiceCommand}
+            />
+
+            {error && (
+              <NoticeBanner tone="warning" role="alert">
+                {error}
+              </NoticeBanner>
+            )}
+
+            {statusMessage && <NoticeBanner tone="success">{statusMessage}</NoticeBanner>}
+
+            {/* Active Screen Switcher */}
+            {activeView === "home" && (
+              <HomeView
+                capabilities={capabilities}
+                cases={cases}
+                casesLoading={casesLoading}
+                casesError={casesLoadError}
+                online={pwa.online}
+                onStartVoiceComplaint={(hint) => {
+                  setTopicPrompt(hint ?? null);
+                  navigateTo("recorder", null, "voice-recorder-section");
+                }}
+                onOpenMyCases={() => navigateTo("cases", selectedCase?.id ?? null, "cases-list-section")}
+                onOpenCase={(caseId) => navigateTo("review", caseId, "case-review-section")}
+                onRetryLoad={loadInitialData}
+              />
+            )}
+
+            {activeView === "cases" && (
+              <MyCasesView
+                cases={cases}
+                selectedCaseId={selectedCaseId}
+                loading={casesLoading}
+                error={casesLoadError}
+                newPlatform={newPlatform}
+                setNewPlatform={setNewPlatform}
+                newTitle={newTitle}
+                setNewTitle={setNewTitle}
+                newCity={newCity}
+                setNewCity={setNewCity}
+                newCycleRaw={newCycleRaw}
+                setNewCycleRaw={setNewCycleRaw}
+                newExpected={newExpected}
+                setNewExpected={setNewExpected}
+                newReceived={newReceived}
+                setNewReceived={setNewReceived}
+                newScheme={newScheme}
+                setNewScheme={setNewScheme}
+                newDescription={newDescription}
+                setNewDescription={setNewDescription}
+                onCreateDraft={handleCreateDraft}
+                onSelectCase={(caseId) => navigateTo("review", caseId, "case-review-section")}
+                onStartVoiceComplaint={() => {
+                  setTopicPrompt(null);
+                  navigateTo("recorder", null, "voice-recorder-section");
+                }}
+                onRetryLoad={loadInitialData}
+              />
+            )}
+
+            {activeView === "help" && (
+              <HelpView
+                health={health}
+                capabilities={capabilities}
+                online={pwa.online}
+                canInstallPwa={pwa.canInstall}
+                isStandalone={pwa.isStandalone}
+                onInstallPwa={() => void pwa.triggerInstall()}
+                onOpenVoiceGuide={() => voiceNavRef.current?.openHelp()}
+                onOpenPrivacyDisclosure={() => voiceNavRef.current?.openPrivacyInfo()}
+              />
+            )}
+
+            {activeView === "recorder" && (
+              <VoiceRecorderPanel
+                ref={voiceRecorderRef}
+                capabilities={capabilities}
+                selectedCase={selectedCase}
+                micCoordinator={micCoordinator}
+                activeMicOwner={activeMicOwner}
+                topicPrompt={topicPrompt}
+                autoStartRequestId={autoStartRecorderToken}
+                onEnsureDraftCase={handleEnsureVoiceDraftCase}
+                onCaseUpdated={replaceCaseInList}
+                onClearGlobalMessages={() => {
+                  setError(null);
+                  setStatusMessage(null);
+                }}
+                onRequestDeleteRecording={(rec) => {
+                  if (!selectedCase) return;
+                  setPendingSensitiveAction({
+                    type: "delete_recording",
+                    caseId: selectedCase.id,
+                    caseCode: selectedCase.case_code,
+                    recording: rec,
+                  });
+                }}
+                onProceedToClarification={
+                  selectedCase
+                    ? () => navigateTo("clarification", selectedCase.id, "clarification-section")
+                    : undefined
+                }
+                onProceedToReview={
+                  selectedCase
+                    ? () => navigateTo("review", selectedCase.id, "case-review-section")
+                    : undefined
+                }
+              />
+            )}
+
+            {activeView === "clarification" && selectedCase && (
               <ClarificationPanel
                 ref={clarificationRef}
                 capabilities={capabilities}
@@ -1138,773 +1359,218 @@ function App() {
                 micCoordinator={micCoordinator}
                 activeMicOwner={activeMicOwner}
                 repeatQuestionTrigger={repeatQuestionTrigger}
+                autoStartRequestId={autoStartClarifToken}
                 onCaseUpdated={replaceCaseInList}
-                onProceedToReview={() => {
-                  navigateToScreen(selectedCase.id, "case-review-section");
-                }}
+                onProceedToReview={() => navigateTo("review", selectedCase.id, "case-review-section")}
               />
+            )}
 
-              <div
-                id="case-review-section"
-                tabIndex={-1}
-                className="rounded border border-slate-300 bg-white p-4 space-y-3 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
-                  <div>
-                    <h2 className="text-lg font-semibold flex flex-wrap items-center gap-2">
-                      <span>{selectedCase.case_code}</span>
-                      <span
-                        data-testid="case-status-badge"
-                        className={`rounded px-2 py-0.5 text-xs font-semibold uppercase ${
-                          selectedCase.status === "draft"
-                            ? "bg-amber-100 text-amber-900"
-                            : "bg-emerald-100 text-emerald-900"
-                        }`}
-                      >
-                        {selectedCase.status}
-                      </span>
-                    </h2>
-                    <p className="text-xs text-slate-600">
-                      {selectedCase.confirmed_at
-                        ? `Worker confirmed locally on ${new Date(selectedCase.confirmed_at).toLocaleString()} (protected against silent AI overwrites).`
-                        : "Draft state: review extracted/manual details, resolve any conflicts, and confirm explicitly."}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPendingSensitiveAction({
-                        type: "delete_case",
-                        caseId: selectedCase.id,
-                        caseCode: selectedCase.case_code,
-                      })
-                    }
-                    className="rounded border border-red-300 px-2.5 py-1 text-xs text-red-700"
-                  >
-                    Delete Case
-                  </button>
-                </div>
+            {activeView === "review" && selectedCase && (
+              <CaseReviewView
+                selectedCase={selectedCase}
+                capabilities={capabilities}
+                editPlatform={editPlatform}
+                setEditPlatform={setEditPlatform}
+                editJurisdiction={editJurisdiction}
+                setEditJurisdiction={setEditJurisdiction}
+                editTitle={editTitle}
+                setEditTitle={setEditTitle}
+                editCity={editCity}
+                setEditCity={setEditCity}
+                editCycleRaw={editCycleRaw}
+                setEditCycleRaw={setEditCycleRaw}
+                editScheme={editScheme}
+                setEditScheme={setEditScheme}
+                editExpected={editExpected}
+                setEditExpected={setEditExpected}
+                editReceived={editReceived}
+                setEditReceived={setEditReceived}
+                editDiscrepancy={editDiscrepancy}
+                setEditDiscrepancy={setEditDiscrepancy}
+                editCurrency={editCurrency}
+                setEditCurrency={setEditCurrency}
+                editWorkCompleted={editWorkCompleted}
+                setEditWorkCompleted={setEditWorkCompleted}
+                editSupportContact={editSupportContact}
+                setEditSupportContact={setEditSupportContact}
+                editTicketId={editTicketId}
+                setEditTicketId={setEditTicketId}
+                editSupportResponse={editSupportResponse}
+                setEditSupportResponse={setEditSupportResponse}
+                editDescription={editDescription}
+                setEditDescription={setEditDescription}
+                draftProvenance={draftProvenance}
+                setDraftProvenance={setDraftProvenance}
+                dismissedConflicts={dismissedConflicts}
+                onDismissConflict={(key) =>
+                  setDismissedConflicts((prev) => ({ ...prev, [key]: true }))
+                }
+                onApplyConflict={handleApplyConflictResolution}
+                confirmNote={confirmNote}
+                setConfirmNote={setConfirmNote}
+                amendReason={amendReason}
+                setAmendReason={setAmendReason}
+                onSaveDraft={handleSaveDraft}
+                onRequestConfirmCase={() =>
+                  setPendingSensitiveAction({
+                    type: "confirm_case_details",
+                    caseId: selectedCase.id,
+                    caseCode: selectedCase.case_code,
+                  })
+                }
+                onAmendConfirmed={handleAmendConfirmed}
+                onRequestDeleteCase={() =>
+                  setPendingSensitiveAction({
+                    type: "delete_case",
+                    caseId: selectedCase.id,
+                    caseCode: selectedCase.case_code,
+                  })
+                }
+                onOpenRecorder={() =>
+                  navigateTo("recorder", selectedCase.id, "voice-recorder-section")
+                }
+                onOpenClarification={() =>
+                  navigateTo("clarification", selectedCase.id, "clarification-section")
+                }
+                onOpenEvidence={() =>
+                  navigateTo("evidence", selectedCase.id, "evidence-checklist-section")
+                }
+              />
+            )}
 
-                {selectedCase.status !== "draft" && (
-                  <div
-                    data-testid="confirmed-case-banner"
-                    className="rounded border border-emerald-300 bg-emerald-50 p-2.5 text-xs text-emerald-950 space-y-0.5"
-                  >
-                    <div className="font-semibold">
-                      Case Details Confirmed Locally ({selectedCase.status})
-                    </div>
-                    <div>
-                      Confirmed facts are locked against automatic extraction overwrites. Later recordings
-                      flag suggestions only; changes require the explicit &ldquo;Amend Confirmed Case&rdquo; action below.
-                      {selectedCase.worker_confirmation_note
-                        ? ` Note: "${selectedCase.worker_confirmation_note}"`
-                        : ""}
-                    </div>
-                  </div>
-                )}
+            {activeView === "evidence" && selectedCase && (
+              <EvidenceWalletView
+                selectedCase={selectedCase}
+                highlightMissingEvidence={highlightMissingEvidence}
+                evidenceCategory={evidenceCategory}
+                setEvidenceCategory={setEvidenceCategory}
+                evidenceNote={evidenceNote}
+                setEvidenceNote={setEvidenceNote}
+                evidenceFile={evidenceFile}
+                setEvidenceFile={setEvidenceFile}
+                onUploadEvidence={handleUploadEvidence}
+                onRequestDeleteEvidence={(item) =>
+                  setPendingSensitiveAction({
+                    type: "delete_evidence",
+                    caseId: selectedCase.id,
+                    caseCode: selectedCase.case_code,
+                    evidence: item,
+                  })
+                }
+                onOpenTimeline={() =>
+                  navigateTo("details", selectedCase.id, "case-timeline-section")
+                }
+              />
+            )}
 
-                <ExtractionReviewSection
-                  capabilities={capabilities}
-                  selectedCase={selectedCase}
-                  dismissedConflictKeys={dismissedConflicts}
-                  onDismissConflict={(key) =>
-                    setDismissedConflicts((prev) => ({ ...prev, [key]: true }))
-                  }
-                  onApplyConflict={handleApplyConflictResolution}
-                />
-
-                {(() => {
-                  const recOrderById = recordingOrderMap(selectedCase.voice_recordings ?? []);
-                  const rejectedByField = collectLatestRejectedClaims(
-                    selectedCase.extraction_drafts ?? [],
-                    selectedCase.voice_recordings ?? []
-                  );
-                  return (
-                    <>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                        <label className="block">
-                          Platform
-                          <select
-                            id="field-platform"
-                            value={editPlatform}
-                            onChange={(e) => {
-                              const next = e.target.value as PlatformName;
-                              setEditPlatform(next);
-                              setDraftProvenance((prev) => markFieldAsWorkerEdited(prev, "platform"));
-                            }}
-                            className="mt-1 w-full rounded border border-slate-300 p-1.5 text-sm focus:ring-2 focus:ring-indigo-500"
-                          >
-                            <option value="swiggy">Swiggy</option>
-                            <option value="zomato">Zomato</option>
-                            <option value="rapido">Rapido</option>
-                            <option value="uber">Uber</option>
-                            <option value="other">Other</option>
-                          </select>
-                          <FieldProvenanceHint
-                            fieldName="platform"
-                            isEmpty={!editPlatform || editPlatform === "other"}
-                            provenance={draftProvenance.platform}
-                            rejectedClaim={rejectedByField.platform}
-                            recordingOrderById={recOrderById}
-                          />
-                        </label>
-
-                        <div className="block">
-                          <span>Grievance Category</span>
-                          <div className="mt-1 w-full rounded border border-slate-200 bg-slate-50 p-1.5 text-sm text-slate-800">
-                            {selectedCase.category} (Payment / Incentive Discrepancy)
-                          </div>
-                          <FieldProvenanceHint
-                            fieldName="grievance_category"
-                            isEmpty={!selectedCase.category}
-                            provenance={draftProvenance.grievance_category}
-                            rejectedClaim={rejectedByField.grievance_category}
-                            recordingOrderById={recOrderById}
-                          />
-                        </div>
-
-                        <label className="block">
-                          Disputed Amount
-                          <input
-                            id="field-discrepancy_amount_inr"
-                            type="number"
-                            min="0"
-                            step="any"
-                            value={editDiscrepancy}
-                            onChange={(e) =>
-                              editFieldWithProvenance("discrepancy_amount_inr", setEditDiscrepancy, e.target.value)
-                            }
-                            placeholder="Unknown"
-                            className="mt-1 w-full rounded border border-slate-300 p-1.5 text-sm focus:ring-2 focus:ring-indigo-500"
-                          />
-                          <FieldProvenanceHint
-                            fieldName="discrepancy_amount_inr"
-                            isEmpty={!editDiscrepancy.trim()}
-                            provenance={draftProvenance.discrepancy_amount_inr}
-                            rejectedClaim={rejectedByField.discrepancy_amount_inr}
-                            recordingOrderById={recOrderById}
-                          />
-                        </label>
-
-                        <label className="block">
-                          Currency
-                          <input
-                            type="text"
-                            value={editCurrency}
-                            onChange={(e) =>
-                              editFieldWithProvenance("currency", setEditCurrency, e.target.value)
-                            }
-                            placeholder="e.g. INR, rupees (unknown if blank)"
-                            className="mt-1 w-full rounded border border-slate-300 p-1.5 text-sm"
-                          />
-                          <FieldProvenanceHint
-                            fieldName="currency"
-                            isEmpty={!editCurrency.trim()}
-                            provenance={draftProvenance.currency}
-                            rejectedClaim={rejectedByField.currency}
-                            recordingOrderById={recOrderById}
-                          />
-                        </label>
-
-                        <label className="block">
-                          Payout Period
-                          <input
-                            id="field-payout_cycle_raw"
-                            type="text"
-                            value={editCycleRaw}
-                            onChange={(e) =>
-                              editFieldWithProvenance("payout_cycle_raw", setEditCycleRaw, e.target.value)
-                            }
-                            placeholder="Unknown"
-                            className="mt-1 w-full rounded border border-slate-300 p-1.5 text-sm focus:ring-2 focus:ring-indigo-500"
-                          />
-                          <FieldProvenanceHint
-                            fieldName="payout_cycle_raw"
-                            isEmpty={!editCycleRaw.trim()}
-                            provenance={draftProvenance.payout_cycle_raw}
-                            rejectedClaim={rejectedByField.payout_cycle_raw}
-                            recordingOrderById={recOrderById}
-                          />
-                        </label>
-
-                        <label className="block">
-                          Incentive Scheme
-                          <input
-                            type="text"
-                            value={editScheme}
-                            onChange={(e) =>
-                              editFieldWithProvenance("incentive_scheme_name", setEditScheme, e.target.value)
-                            }
-                            placeholder="Unknown"
-                            className="mt-1 w-full rounded border border-slate-300 p-1.5 text-sm"
-                          />
-                          <FieldProvenanceHint
-                            fieldName="incentive_scheme_name"
-                            isEmpty={!editScheme.trim()}
-                            provenance={draftProvenance.incentive_scheme_name}
-                            rejectedClaim={rejectedByField.incentive_scheme_name}
-                            recordingOrderById={recOrderById}
-                          />
-                        </label>
-
-                        <label className="block">
-                          Expected Payment (INR)
-                          <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            value={editExpected}
-                            onChange={(e) =>
-                              editFieldWithProvenance("expected_amount_inr", setEditExpected, e.target.value)
-                            }
-                            placeholder="Unknown"
-                            className="mt-1 w-full rounded border border-slate-300 p-1.5 text-sm"
-                          />
-                          <FieldProvenanceHint
-                            fieldName="expected_amount_inr"
-                            isEmpty={!editExpected.trim()}
-                            provenance={draftProvenance.expected_amount_inr}
-                            rejectedClaim={rejectedByField.expected_amount_inr}
-                            recordingOrderById={recOrderById}
-                          />
-                        </label>
-
-                        <label className="block">
-                          Actual Payment Received (INR)
-                          <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            value={editReceived}
-                            onChange={(e) =>
-                              editFieldWithProvenance("received_amount_inr", setEditReceived, e.target.value)
-                            }
-                            placeholder="Unknown"
-                            className="mt-1 w-full rounded border border-slate-300 p-1.5 text-sm"
-                          />
-                          <FieldProvenanceHint
-                            fieldName="received_amount_inr"
-                            isEmpty={!editReceived.trim()}
-                            provenance={draftProvenance.received_amount_inr}
-                            rejectedClaim={rejectedByField.received_amount_inr}
-                            recordingOrderById={recOrderById}
-                          />
-                        </label>
-
-                        <label className="block">
-                          Work Completed Summary
-                          <input
-                            type="text"
-                            value={editWorkCompleted}
-                            onChange={(e) =>
-                              editFieldWithProvenance("work_completed_summary", setEditWorkCompleted, e.target.value)
-                            }
-                            placeholder="Unknown"
-                            className="mt-1 w-full rounded border border-slate-300 p-1.5 text-sm"
-                          />
-                          <FieldProvenanceHint
-                            fieldName="work_completed_summary"
-                            isEmpty={!editWorkCompleted.trim()}
-                            provenance={draftProvenance.work_completed_summary}
-                            rejectedClaim={rejectedByField.work_completed_summary}
-                            recordingOrderById={recOrderById}
-                          />
-                        </label>
-
-                        <label className="block">
-                          City / Work Zone
-                          <input
-                            type="text"
-                            value={editCity}
-                            onChange={(e) =>
-                              editFieldWithProvenance("work_city", setEditCity, e.target.value)
-                            }
-                            placeholder="Unknown"
-                            className="mt-1 w-full rounded border border-slate-300 p-1.5 text-sm"
-                          />
-                          <FieldProvenanceHint
-                            fieldName="work_city"
-                            isEmpty={!editCity.trim()}
-                            provenance={draftProvenance.work_city}
-                            rejectedClaim={rejectedByField.work_city}
-                            recordingOrderById={recOrderById}
-                          />
-                        </label>
-
-                        <label className="block">
-                          Previous Support Contacts
-                          <input
-                            type="text"
-                            value={editSupportContact}
-                            onChange={(e) =>
-                              editFieldWithProvenance("support_contact_summary", setEditSupportContact, e.target.value)
-                            }
-                            placeholder="Unknown"
-                            className="mt-1 w-full rounded border border-slate-300 p-1.5 text-sm"
-                          />
-                          <FieldProvenanceHint
-                            fieldName="support_contact_summary"
-                            isEmpty={!editSupportContact.trim()}
-                            provenance={draftProvenance.support_contact_summary}
-                            rejectedClaim={rejectedByField.support_contact_summary}
-                            recordingOrderById={recOrderById}
-                          />
-                        </label>
-
-                        <label className="block">
-                          Previous Ticket ID
-                          <input
-                            type="text"
-                            value={editTicketId}
-                            onChange={(e) =>
-                              editFieldWithProvenance("prior_ticket_id", setEditTicketId, e.target.value)
-                            }
-                            placeholder="Unknown"
-                            className="mt-1 w-full rounded border border-slate-300 p-1.5 text-sm"
-                          />
-                          <FieldProvenanceHint
-                            fieldName="prior_ticket_id"
-                            isEmpty={!editTicketId.trim()}
-                            provenance={draftProvenance.prior_ticket_id}
-                            rejectedClaim={rejectedByField.prior_ticket_id}
-                            recordingOrderById={recOrderById}
-                          />
-                        </label>
-
-                        <label className="block sm:col-span-2">
-                          Support Response Summary
-                          <input
-                            type="text"
-                            value={editSupportResponse}
-                            onChange={(e) =>
-                              editFieldWithProvenance(
-                                "support_response_summary",
-                                setEditSupportResponse,
-                                e.target.value
-                              )
-                            }
-                            placeholder="Unknown"
-                            className="mt-1 w-full rounded border border-slate-300 p-1.5 text-sm"
-                          />
-                          <FieldProvenanceHint
-                            fieldName="support_response_summary"
-                            isEmpty={!editSupportResponse.trim()}
-                            provenance={draftProvenance.support_response_summary}
-                            rejectedClaim={rejectedByField.support_response_summary}
-                            recordingOrderById={recOrderById}
-                          />
-                        </label>
-
-                        <label className="block">
-                          Jurisdiction (blank = national)
-                          <input
-                            type="text"
-                            value={editJurisdiction}
-                            onChange={(e) => setEditJurisdiction(e.target.value)}
-                            placeholder="national (or state name)"
-                            className="mt-1 w-full rounded border border-slate-300 p-1.5 text-sm"
-                          />
-                        </label>
-
-                        <label className="block">
-                          Summary Title (optional)
-                          <input
-                            type="text"
-                            value={editTitle}
-                            onChange={(e) => setEditTitle(e.target.value)}
-                            className="mt-1 w-full rounded border border-slate-300 p-1.5 text-sm"
-                          />
-                        </label>
-                      </div>
-
-                      <label className="block text-xs">
-                        Issue Description
-                        <textarea
-                          rows={2}
-                          value={editDescription}
-                          onChange={(e) =>
-                            editFieldWithProvenance("issue_description", setEditDescription, e.target.value)
-                          }
-                          placeholder="Describe the payment or incentive discrepancy"
-                          className="mt-1 w-full rounded border border-slate-300 p-1.5 text-sm"
-                        />
-                        <FieldProvenanceHint
-                          fieldName="issue_description"
-                          isEmpty={!editDescription.trim()}
-                          provenance={draftProvenance.issue_description}
-                          rejectedClaim={rejectedByField.issue_description}
-                          recordingOrderById={recOrderById}
-                        />
-                      </label>
-                    </>
-                  );
-                })()}
-
-                {selectedCase.status === "draft" ? (
-                  <div className="space-y-2.5 border-t pt-3">
-                    <div
-                      id="pre-confirmation-summary"
-                      tabIndex={-1}
-                      data-testid="pre-confirmation-summary"
-                      className="rounded border border-slate-200 bg-slate-50 p-2.5 text-xs space-y-1 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    >
-                      <div className="font-semibold text-slate-900">
-                        Case Summary Before Confirmation ({selectedCase.case_code})
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-0.5 text-[11px] text-slate-700">
-                        <div>Platform: <strong>{editPlatform}</strong></div>
-                        <div>Category: <strong>{selectedCase.category}</strong></div>
-                        <div>
-                          Disputed amount:{" "}
-                          <strong>
-                            {editDiscrepancy.trim()
-                              ? `${editDiscrepancy} ${editCurrency || "INR"}`
-                              : "Unknown / null"}
-                          </strong>
-                        </div>
-                        <div>Payout period: <strong>{editCycleRaw.trim() || "Unknown / null"}</strong></div>
-                        <div>
-                          Expected / Received:{" "}
-                          <strong>
-                            {editExpected.trim() || "Unknown"} / {editReceived.trim() || "Unknown"}
-                          </strong>
-                        </div>
-                        <div>
-                          Incentive scheme: <strong>{editScheme.trim() || "Unknown / null"}</strong>
-                        </div>
-                        <div>
-                          Support contacts / Ticket:{" "}
-                          <strong>
-                            {editSupportContact.trim() || "Unknown"} ({editTicketId.trim() || "No ticket ID"})
-                          </strong>
-                        </div>
-                        <div>
-                          Work completed: <strong>{editWorkCompleted.trim() || "Unknown / null"}</strong>
-                        </div>
-                      </div>
-                      <div className="text-[11px] text-slate-700">
-                        Issue: <strong>{editDescription.trim() || "Missing (required before confirmation)"}</strong>
-                      </div>
-                      <div className="text-[11px] text-slate-600 italic">
-                        Confirming approves these details inside your local Grievance Wallet only &mdash; it
-                        does NOT submit a complaint to any platform.
-                      </div>
-                    </div>
-
-                    <input
-                      type="text"
-                      placeholder="Optional worker confirmation note"
-                      value={confirmNote}
-                      onChange={(e) => setConfirmNote(e.target.value)}
-                      className="w-full rounded border border-slate-300 p-1.5 text-sm"
-                    />
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={handleSaveDraft}
-                        className="rounded border border-slate-400 px-3 py-1.5 text-sm"
-                      >
-                        Save Draft
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleConfirmCase}
-                        className="rounded bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-sm font-medium text-white"
-                      >
-                        Confirm Case Details
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-2 border-t pt-2">
-                    <div className="flex flex-wrap gap-2">
-                      <input
-                        type="text"
-                        placeholder="Amendment reason (required to edit confirmed facts)"
-                        value={amendReason}
-                        onChange={(e) => setAmendReason(e.target.value)}
-                        className="flex-1 min-w-[200px] rounded border border-slate-300 p-1.5 text-sm"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleAmendConfirmed}
-                        className="rounded bg-slate-800 px-3 py-1.5 text-sm font-medium text-white"
-                      >
-                        Amend Confirmed Case
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div
-                id="evidence-checklist-section"
-                tabIndex={-1}
-                className="rounded border border-slate-300 bg-white p-4 space-y-3 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              >
-                <div className="flex justify-between items-center">
-                  <h3 className="font-semibold">Payment Discrepancy Evidence Checklist</h3>
-                  <span className="text-xs text-slate-600">
-                    Essential: {selectedCase.evidence_checklist.essential_uploaded}/
-                    {selectedCase.evidence_checklist.essential_total} &middot; Helpful:{" "}
-                    {selectedCase.evidence_checklist.helpful_uploaded}/
-                    {selectedCase.evidence_checklist.helpful_total}
-                  </span>
-                </div>
-                <ul className="space-y-1.5 text-xs">
-                  {selectedCase.evidence_checklist.items.map((item) => (
-                    <li
-                      key={item.key}
-                      className={`rounded border p-2 flex justify-between items-start gap-2 ${
-                        highlightMissingEvidence && item.status === "missing"
-                          ? "border-amber-400 bg-amber-50/70"
-                          : "border-slate-200"
-                      }`}
-                    >
-                      <div>
-                        <span className="font-semibold">{item.label}</span>{" "}
-                        <span className="uppercase text-[11px] text-slate-600">[{item.priority}]</span>
-                        <div className="text-slate-600">{item.guidance}</div>
-                      </div>
-                      <span
-                        className={`px-2 py-0.5 rounded font-medium ${
-                          item.status === "uploaded"
-                            ? "bg-emerald-100 text-emerald-900"
-                            : "bg-amber-100 text-amber-900"
-                        }`}
-                      >
-                        {item.status} ({item.uploaded_count})
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-
-                <form
-                  id="evidence-upload-form"
-                  tabIndex={-1}
-                  onSubmit={handleUploadEvidence}
-                  className="border-t pt-3 flex flex-wrap gap-2 items-center text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                >
-                  <select
-                    id="evidence-category-select"
-                    value={evidenceCategory}
-                    onChange={(e) => setEvidenceCategory(e.target.value as EvidenceCategory)}
-                    className="rounded border border-slate-300 p-1.5 focus:ring-2 focus:ring-indigo-500"
-                  >
-                    <option value="payout_summary">Payout summary</option>
-                    <option value="incentive_offer">Incentive scheme / offer details</option>
-                    <option value="order_or_trip_records">Relevant order or trip records</option>
-                    <option value="support_communication">Previous support communication</option>
-                    <option value="other">Other</option>
-                  </select>
-                  <input
-                    type="file"
-                    accept=".png,.jpg,.jpeg,.webp,.pdf"
-                    onChange={(e) => setEvidenceFile(e.target.files?.[0] ?? null)}
-                    className="text-xs"
-                  />
-                  <input
-                    type="text"
-                    placeholder="Note (optional)"
-                    value={evidenceNote}
-                    onChange={(e) => setEvidenceNote(e.target.value)}
-                    className="rounded border border-slate-300 p-1.5 flex-1 min-w-[140px]"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!evidenceFile}
-                    className="rounded bg-slate-900 px-3 py-1.5 text-white disabled:bg-slate-300"
-                  >
-                    Upload Evidence
-                  </button>
-                </form>
-
-                {selectedCase.evidence_items.length > 0 && (
-                  <ul className="space-y-1 text-xs border-t pt-2">
-                    {selectedCase.evidence_items.map((ev) => (
-                      <li key={ev.id} className="flex justify-between items-center gap-2">
-                        <span>
-                          [{ev.evidence_category}] {ev.original_filename} ({Math.round(ev.size_bytes / 1024) || 1} KB)
-                        </span>
-                        <span className="flex gap-2">
-                          <a
-                            href={`/api/cases/${selectedCase.id}/evidence/${ev.id}/file`}
-                            className="underline text-slate-700"
-                          >
-                            Download
-                          </a>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteEvidence(ev.id)}
-                            className="text-red-700 underline"
-                          >
-                            Delete
-                          </button>
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-
-              <div className="rounded border border-slate-300 bg-white p-4 space-y-3">
-                <div className="flex justify-between items-center">
-                  <h3 className="font-semibold">Verified Grievance Routing</h3>
-                  <span className="text-xs font-medium">
-                    {selectedCase.routing.status_message}
-                  </span>
-                </div>
-
-                {selectedCase.routing.route_status === "requires_verification" && (
-                  <div className="rounded border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
-                    <div className="font-semibold">Route requires verification</div>
-                    <div>{selectedCase.routing.reason}</div>
-                  </div>
-                )}
-
-                {[...selectedCase.routing.platform_channels, ...selectedCase.routing.statutory_channels].map(
-                  (ch) => (
-                    <div key={ch.id} className="rounded border border-slate-200 p-2.5 text-xs space-y-1">
-                      <div className="font-semibold">
-                        [{ch.tier}] {ch.channel_name}
-                      </div>
-                      <div>
-                        Contact: <code>{ch.contact_value}</code>
-                      </div>
-                      <div className="text-slate-700">{ch.instructions}</div>
-                      <div className="text-slate-600">
-                        Source scope: {ch.what_source_confirms}
-                      </div>
-                      <div className="text-slate-500">
-                        Verified: {ch.last_verified_at} &middot; Source:{" "}
-                        <a href={ch.source_url} target="_blank" rel="noreferrer" className="underline">
-                          {ch.source_url}
-                        </a>
-                      </div>
-                      <div className="text-slate-500 italic">{ch.disclaimer_text}</div>
-                    </div>
-                  )
-                )}
-              </div>
-
-              <div
-                id="case-timeline-section"
-                tabIndex={-1}
-                className="rounded border border-slate-300 bg-white p-4 space-y-3 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              >
-                <h3 className="font-semibold">Append-Only Case Timeline ({selectedCase.timeline.length})</h3>
-                <ul className="space-y-1.5 text-xs">
-                  {selectedCase.timeline.map((ev) => {
-                    const linkedNames = (ev.linked_evidence_ids ?? [])
-                      .map((eid) => selectedCase.evidence_items.find((item) => item.id === eid)?.original_filename ?? eid);
-                    return (
-                      <li key={ev.id} className="border-l-2 border-slate-400 pl-2.5">
-                        <div className="font-medium flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
-                              ev.event_source === "system"
-                                ? "bg-slate-200 text-slate-800"
-                                : "bg-blue-100 text-blue-900"
-                            }`}
-                          >
-                            {ev.event_source === "system" ? "System-recorded" : "Worker-reported"}
-                          </span>
-                          <span>{ev.title}</span>
-                          <span className="text-slate-500">({ev.event_type})</span>
-                        </div>
-                        {ev.event_type === "worker_reported_submission" && (
-                          <div className="text-amber-800">
-                            Self-reported by worker without attached proof; does not confirm platform receipt or acknowledgement.
-                          </div>
-                        )}
-                        {ev.event_type === "evidence_backed_submission" && (
-                          <div className="text-slate-700">
-                            Worker submission backed by uploaded evidence; does not confirm platform acknowledgement.
-                          </div>
-                        )}
-                        {ev.notes && <div className="text-slate-700">{ev.notes}</div>}
-                        {ev.external_reference_id && (
-                          <div className="text-slate-700">Ref ID: {ev.external_reference_id}</div>
-                        )}
-                        {linkedNames.length > 0 && (
-                          <div className="text-slate-700">Linked evidence: {linkedNames.join(", ")}</div>
-                        )}
-                        <div className="text-slate-500">{new Date(ev.created_at).toLocaleString()}</div>
-                      </li>
-                    );
-                  })}
-                </ul>
-
-                <form onSubmit={handleAppendMilestone} className="border-t pt-3 space-y-2 text-xs">
-                  <div className="flex flex-wrap gap-2">
-                    <select
-                      value={milestoneType}
-                      onChange={(e) => setMilestoneType(e.target.value as typeof milestoneType)}
-                      className="rounded border border-slate-300 p-1.5"
-                    >
-                      <option value="worker_reported_submission">
-                        Worker-reported submission (unverified)
-                      </option>
-                      <option value="evidence_backed_submission">
-                        Submission supported by recorded evidence
-                      </option>
-                      <option value="platform_acknowledgement_reported">
-                        Worker-reported platform acknowledgement
-                      </option>
-                      <option value="platform_response_reported">Worker-reported platform response</option>
-                      <option value="escalation_reported">Worker-reported escalation</option>
-                      <option value="closed">Case closed</option>
-                      <option value="note_added">Worker note</option>
-                    </select>
-                    <input
-                      type="text"
-                      required
-                      placeholder="Milestone title"
-                      value={milestoneTitle}
-                      onChange={(e) => setMilestoneTitle(e.target.value)}
-                      className="rounded border border-slate-300 p-1.5 flex-1 min-w-[160px]"
-                    />
-                    <input
-                      type="text"
-                      placeholder="Ticket/Ref ID (optional)"
-                      value={milestoneRef}
-                      onChange={(e) => setMilestoneRef(e.target.value)}
-                      className="rounded border border-slate-300 p-1.5"
-                    />
-                    <input
-                      type="text"
-                      placeholder="Notes (optional)"
-                      value={milestoneNotes}
-                      onChange={(e) => setMilestoneNotes(e.target.value)}
-                      className="rounded border border-slate-300 p-1.5 flex-1 min-w-[140px]"
-                    />
-                    <button type="submit" className="rounded bg-slate-900 px-3 py-1.5 text-white">
-                      Log Event
-                    </button>
-                  </div>
-
-                  {selectedCase.evidence_items.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-2 text-slate-700">
-                      <span>Link uploaded evidence:</span>
-                      {selectedCase.evidence_items.map((ev) => (
-                        <label key={ev.id} className="inline-flex items-center gap-1">
-                          <input
-                            type="checkbox"
-                            checked={milestoneEvidenceIds.includes(ev.id)}
-                            onChange={() => toggleMilestoneEvidence(ev.id)}
-                          />
-                          <span>{ev.original_filename}</span>
-                        </label>
-                      ))}
-                    </div>
-                  )}
-                </form>
-              </div>
-            </>
-          )}
-        </section>
+            {activeView === "details" && selectedCase && (
+              <CaseDetailsTimelineView
+                selectedCase={selectedCase}
+                milestoneType={milestoneType}
+                setMilestoneType={setMilestoneType}
+                milestoneTitle={milestoneTitle}
+                setMilestoneTitle={setMilestoneTitle}
+                milestoneRef={milestoneRef}
+                setMilestoneRef={setMilestoneRef}
+                milestoneNotes={milestoneNotes}
+                setMilestoneNotes={setMilestoneNotes}
+                milestoneEvidenceIds={milestoneEvidenceIds}
+                onToggleMilestoneEvidence={toggleMilestoneEvidence}
+                onAppendMilestone={handleAppendMilestone}
+                onOpenEvidence={() =>
+                  navigateTo("evidence", selectedCase.id, "evidence-checklist-section")
+                }
+                onOpenReview={() => navigateTo("review", selectedCase.id, "case-review-section")}
+              />
+            )}
+          </main>
+        </div>
       </div>
-    </main>
+
+      {/* Stitch Bottom Navigation Bar (Mobile & Tablet) */}
+      <nav
+        aria-label="Mobile bottom navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 pb-safe bg-canvas/95 backdrop-blur-xl border-t border-surface-container shadow-lilac-nav"
+      >
+        <div className="h-16 px-6 flex items-center justify-around">
+          {[
+            { id: "home" as const, label: "Home", icon: <HomeIcon className="w-5 h-5" /> },
+            { id: "cases" as const, label: "My Cases", icon: <FolderIcon className="w-5 h-5" /> },
+            { id: "help" as const, label: "Help", icon: <HelpIcon className="w-5 h-5" /> },
+          ].map((tab) => {
+            const active = activeView === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                aria-current={active ? "page" : undefined}
+                onClick={() =>
+                  navigateTo(
+                    tab.id,
+                    selectedCase?.id ?? null,
+                    tab.id === "cases" ? "cases-list-section" : "home-section"
+                  )
+                }
+                className={`min-w-[64px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-xs font-semibold transition-colors ${
+                  active ? "text-violet-deep" : "text-ink-muted hover:text-ink"
+                }`}
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Stitch 07 Confirmation Sheet Dialog */}
+      <ConfirmationSheet
+        open={pendingSensitiveAction !== null}
+        danger={pendingSensitiveAction !== null && pendingSensitiveAction.type !== "confirm_case_details"}
+        title={
+          pendingSensitiveAction?.type === "confirm_case_details"
+            ? `Confirm Case Details for ${pendingSensitiveAction.caseCode}?`
+            : pendingSensitiveAction?.type === "delete_case"
+            ? `Delete Case ${pendingSensitiveAction.caseCode}?`
+            : pendingSensitiveAction?.type === "delete_evidence"
+            ? `Delete Evidence File?`
+            : pendingSensitiveAction?.type === "delete_recording"
+            ? `Delete Recording #${pendingSensitiveAction.recording.recording_order}?`
+            : ""
+        }
+        subtitle={
+          pendingSensitiveAction?.type === "confirm_case_details"
+            ? "Confirming locks these details locally in your Case Wallet. It does NOT automatically submit a complaint to any platform."
+            : pendingSensitiveAction?.type === "delete_case"
+            ? "This permanently removes the case, all recordings, evidence files, and timeline events from your local wallet."
+            : pendingSensitiveAction?.type === "delete_evidence"
+            ? `Permanently remove "${pendingSensitiveAction.evidence.original_filename}" from ${pendingSensitiveAction.caseCode}?`
+            : pendingSensitiveAction?.type === "delete_recording"
+            ? `File: ${pendingSensitiveAction.recording.original_filename} (${pendingSensitiveAction.recording.measured_duration_sec.toFixed(1)}s).`
+            : undefined
+        }
+        summaryPill={
+          pendingSensitiveAction
+            ? `${pendingSensitiveAction.caseCode} · ${
+                pendingSensitiveAction.type === "confirm_case_details"
+                  ? "Local Worker Confirmation"
+                  : "Permanent Local Deletion"
+              }`
+            : undefined
+        }
+        confirmLabel={
+          pendingSensitiveAction?.type === "confirm_case_details"
+            ? "Confirm Case Details Now"
+            : pendingSensitiveAction?.type === "delete_case"
+            ? "Delete Case Permanently"
+            : pendingSensitiveAction?.type === "delete_evidence"
+            ? "Delete Evidence File"
+            : "Delete Recording Permanently"
+        }
+        onConfirm={() => void executePendingSensitiveAction()}
+        onCancel={() => setPendingSensitiveAction(null)}
+      />
+    </div>
   );
 }
 

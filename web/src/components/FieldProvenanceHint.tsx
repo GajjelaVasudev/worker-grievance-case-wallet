@@ -20,15 +20,19 @@ export function FieldProvenanceHint({
     return (
       <div
         data-testid={`provenance-rejected-${fieldName}`}
-        className="mt-1 rounded border border-red-200 bg-red-50 px-2 py-1 text-[11px] text-red-900"
+        className="mt-1.5 rounded-xl border border-warning-ink/25 bg-warning-fill px-3 py-1.5 text-[11px] text-warning-ink font-normal"
       >
-        <span className="font-semibold">Rejected by grounding check:</span> {rejectedClaim.claim.reason}
-        {rejectedClaim.claim.rejected_value !== null && rejectedClaim.claim.rejected_value !== undefined && (
-          <span className="block text-red-800">
-            Rejected AI value: <code>{String(rejectedClaim.claim.rejected_value)}</code>
-            {rejectedClaim.claim.rejected_quote ? ` (quote: "${rejectedClaim.claim.rejected_quote}")` : ""}
-          </span>
-        )}
+        <span className="font-semibold">Rejected by grounding check:</span>{" "}
+        {rejectedClaim.claim.reason}
+        {rejectedClaim.claim.rejected_value !== null &&
+          rejectedClaim.claim.rejected_value !== undefined && (
+            <span className="block text-warning-ink mt-0.5">
+              Rejected AI value: <code>{String(rejectedClaim.claim.rejected_value)}</code>
+              {rejectedClaim.claim.rejected_quote
+                ? ` (quote: "${rejectedClaim.claim.rejected_quote}")`
+                : ""}
+            </span>
+          )}
       </div>
     );
   }
@@ -46,13 +50,14 @@ export function FieldProvenanceHint({
     return (
       <div
         data-testid={`provenance-supported-${fieldName}`}
-        className="mt-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] text-emerald-950"
+        className="mt-1.5 rounded-xl border border-lilac-ring/60 bg-lilac-tint/50 px-3 py-1.5 text-[11px] text-violet-label font-normal"
       >
-        <span className="font-semibold">Supported by transcript:</span> &ldquo;{provenance.source_quote}&rdquo;
-        <span className="text-emerald-800">
+        <span className="font-semibold">AI draft quote:</span> &ldquo;{provenance.source_quote}
+        &rdquo;
+        <span className="text-ink-muted">
           {" "}
           ({recOrder ? `Recording #${recOrder}, ` : ""}
-          {layerText})
+          {layerText} &mdash; confirm below)
         </span>
       </div>
     );
@@ -62,25 +67,26 @@ export function FieldProvenanceHint({
     return (
       <div
         data-testid={`provenance-worker-${fieldName}`}
-        className="mt-1 rounded border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] text-blue-900"
+        className="mt-1.5 rounded-xl border border-success-mint bg-success-fill/70 px-3 py-1.5 text-[11px] text-success-ink font-normal"
       >
-        <span className="font-semibold">Worker corrected / entered</span> (human review supersedes AI draft)
+        <span className="font-semibold">Worker entered / edited</span> (supersedes AI draft)
       </div>
     );
   }
 
   if (provenance?.origin === "transcript_quote" && provenance.source_quote) {
     return (
-      <div className="mt-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] text-emerald-950">
-        <span className="font-semibold">Transcript quote:</span> &ldquo;{provenance.source_quote}&rdquo;
+      <div className="mt-1.5 rounded-xl border border-lilac-ring/60 bg-lilac-tint/50 px-3 py-1.5 text-[11px] text-violet-label font-normal">
+        <span className="font-semibold">Voice answer quote:</span> &ldquo;{provenance.source_quote}
+        &rdquo;
       </div>
     );
   }
 
   if (isEmpty) {
     return (
-      <div className="mt-1 text-[11px] text-amber-800">
-        Needs clarification (currently unknown / empty &mdash; not inferred)
+      <div className="mt-1 text-[11px] text-ink-muted font-normal">
+        Currently unknown / blank (not inferred)
       </div>
     );
   }

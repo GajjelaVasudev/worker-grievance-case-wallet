@@ -111,42 +111,42 @@ export function describeVoiceNavState(params: {
   if (!params.supported) {
     return {
       label: "Unavailable in this browser",
-      toneClass: "bg-stone-200 text-stone-700",
+      toneClass: "bg-surface-low text-ink-muted",
     };
   }
   if (params.activeMicOwner === "case_recorder" || params.activeMicOwner === "clarification_recorder") {
     return {
       label: "Paused while recording",
-      toneClass: "bg-amber-100 text-amber-900",
+      toneClass: "bg-lilac-tint text-violet-label",
     };
   }
   if (!params.optedIn || params.interactionState === "off") {
     return {
       label: "Voice navigation is off",
-      toneClass: "bg-stone-200 text-stone-800",
+      toneClass: "bg-surface-low text-ink-muted",
     };
   }
   if (params.interactionState === "mic_error") {
     return {
       label: "Microphone unavailable or handover failed",
-      toneClass: "bg-red-100 text-red-900",
+      toneClass: "bg-warning-fill text-warning-ink",
     };
   }
   if (params.interactionState === "processing") {
     return {
       label: "Processing recognised command...",
-      toneClass: "bg-indigo-100 text-indigo-900",
+      toneClass: "bg-lilac-tint text-violet-deep",
     };
   }
   if (params.listening) {
     return {
       label: "Listening",
-      toneClass: "bg-indigo-100 text-indigo-900",
+      toneClass: "bg-lilac-fixed text-violet-label",
     };
   }
   return {
     label: "Ready to listen",
-    toneClass: "bg-emerald-100 text-emerald-900",
+    toneClass: "bg-success-fill text-success-ink",
   };
 }
 
