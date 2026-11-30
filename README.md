@@ -4,7 +4,7 @@
 A voice-first grievance companion for India's gig workers *(Worker Grievance Case Wallet)*.
 
 > **Category:** Livelihoods and Small Business · **Event:** Scaler × Wispr Flow Hackathon (Round 2)  
-> **Repository:** https://github.com/GajjelaVasudev/worker-grievance-case-wallet · **Default Branch:** `main`
+> **Repository:** https://github.com/GajjelaVasudev/AwaazSetu · **Default Branch:** `main`
 
 ---
 
