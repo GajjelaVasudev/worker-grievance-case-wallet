@@ -29,9 +29,12 @@ MILESTONE_TO_CASE_STATUS = {
     "evidence_backed_submission": "submission_with_evidence",
     "platform_acknowledgement_reported": "acknowledgement_reported",
     "platform_response_reported": "response_reported",
+    "follow_up_reported": "follow_up_reported",
     "escalation_reported": "escalation_reported",
     "closed": "closed",
 }
+
+CONFIRMED_REQUIRED_EVENT_TYPES = set(MILESTONE_TO_CASE_STATUS.keys()) | {"outcome_reported"}
 
 
 def _utcnow() -> datetime:
@@ -434,7 +437,7 @@ def delete_evidence_item(
 
 def append_milestone(db: Session, *, case: GrievanceCase, payload: TimelineMilestoneRequest) -> CaseTimelineEvent:
     """Append a worker-reported milestone without mutating prior history or implying platform receipt."""
-    if payload.event_type in MILESTONE_TO_CASE_STATUS:
+    if payload.event_type in CONFIRMED_REQUIRED_EVENT_TYPES:
         if case.status == "draft":
             raise ValueError("Confirm the case before logging external submission or escalation milestones.")
 
@@ -449,8 +452,28 @@ def append_milestone(db: Session, *, case: GrievanceCase, payload: TimelineMiles
             "Submission supported by recorded evidence requires at least one uploaded evidence item linked to the event."
         )
 
-    if payload.event_type in MILESTONE_TO_CASE_STATUS:
+    if payload.event_type == "outcome_reported":
+        if payload.outcome is None:
+            raise ValueError("An explicit worker outcome ('resolved', 'partially_resolved', 'rejected', or 'unresolved') is required.")
+        case.status = payload.outcome
+    elif payload.event_type in MILESTONE_TO_CASE_STATUS:
         case.status = MILESTONE_TO_CASE_STATUS[payload.event_type]
+
+    snapshot: dict = {
+        "case_status": case.status,
+        "platform_receipt_confirmed": False,
+    }
+    if payload.channel_label is not None:
+        snapshot["channel_label"] = payload.channel_label
+    if payload.event_type == "outcome_reported" and payload.outcome is not None:
+        snapshot["outcome"] = payload.outcome
+        snapshot["worker_recorded_outcome"] = True
+        if payload.amount_recovered_inr is not None:
+            snapshot["amount_recovered_inr"] = payload.amount_recovered_inr
+        if payload.remaining_dispute_inr is not None:
+            snapshot["remaining_dispute_inr"] = payload.remaining_dispute_inr
+        if payload.unresolved_summary is not None:
+            snapshot["unresolved_summary"] = payload.unresolved_summary
 
     now = _utcnow()
     case.updated_at = now
@@ -464,10 +487,7 @@ def append_milestone(db: Session, *, case: GrievanceCase, payload: TimelineMiles
         external_reference_id=payload.external_reference_id,
         routing_channel_id=payload.routing_channel_id,
         linked_evidence_ids=linked_ids or None,
-        snapshot_payload={
-            "case_status": case.status,
-            "platform_receipt_confirmed": False,
-        },
+        snapshot_payload=snapshot,
         occurred_at=payload.occurred_at or now,
     )
     db.commit()

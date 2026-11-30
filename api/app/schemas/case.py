@@ -19,9 +19,17 @@ TimelineMilestoneType = Literal[
     "evidence_backed_submission",
     "platform_acknowledgement_reported",
     "platform_response_reported",
+    "follow_up_reported",
     "escalation_reported",
+    "outcome_reported",
     "closed",
     "note_added",
+]
+GrievanceOutcomeType = Literal[
+    "resolved",
+    "partially_resolved",
+    "rejected",
+    "unresolved",
 ]
 
 
@@ -178,17 +186,29 @@ class AmendConfirmedCaseRequest(BaseModel):
 
 
 class TimelineMilestoneRequest(BaseModel):
-    """Append a worker-recorded milestone or status event to the case timeline."""
+    """Append a worker-recorded milestone, follow-up, escalation, or outcome event to the case timeline."""
 
     event_type: TimelineMilestoneType
     title: str = Field(min_length=2, max_length=200)
     notes: str | None = None
     external_reference_id: str | None = None
     routing_channel_id: str | None = None
+    channel_label: str | None = None
     linked_evidence_ids: list[str] | None = None
     occurred_at: datetime | None = None
+    outcome: GrievanceOutcomeType | None = None
+    amount_recovered_inr: float | None = Field(default=None, ge=0)
+    remaining_dispute_inr: float | None = Field(default=None, ge=0)
+    unresolved_summary: str | None = None
 
-    @field_validator("notes", "external_reference_id", "routing_channel_id", mode="before")
+    @field_validator(
+        "notes",
+        "external_reference_id",
+        "routing_channel_id",
+        "channel_label",
+        "unresolved_summary",
+        mode="before",
+    )
     @classmethod
     def clean_optional_text(cls, value: str | None) -> str | None:
         """Normalize empty strings to null."""
