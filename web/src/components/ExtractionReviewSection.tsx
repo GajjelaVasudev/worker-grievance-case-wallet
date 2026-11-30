@@ -7,6 +7,8 @@ import type {
 import {
   collectLatestRejectedClaims,
   collectUnresolvedConflicts,
+  formatHumanFieldLabel,
+  formatMissingFieldQuestion,
   groupMissingAndFollowupItems,
   recordingOrderMap,
 } from "../voice/extractionHelpers";
@@ -97,7 +99,7 @@ export function ExtractionReviewSection({
                   className="rounded-2xl border border-surface-dim bg-surface p-3.5 space-y-2"
                 >
                   <div className="font-bold text-ink">
-                    Field: <code>{item.field}</code>
+                    {formatHumanFieldLabel(item.field)}
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div className="rounded-xl bg-surface-low p-2.5 border border-surface-dim/60">
@@ -158,7 +160,7 @@ export function ExtractionReviewSection({
           <ul className="list-disc pl-4 space-y-1">
             {rejectedClaims.map((rc) => (
               <li key={rc.field}>
-                <code>{rc.field}</code>
+                <strong>{formatHumanFieldLabel(rc.field)}</strong>
                 {rc.recordingOrder ? ` (Recording #${rc.recordingOrder})` : ""}: {rc.claim.reason}
                 {rc.claim.rejected_value !== null && rc.claim.rejected_value !== undefined
                   ? ` — rejected "${String(rc.claim.rejected_value)}"`
@@ -179,7 +181,10 @@ export function ExtractionReviewSection({
               <ul className="list-disc pl-4 mt-1 space-y-0.5 text-ink-muted">
                 {clarifications.map((m, idx) => (
                   <li key={`${m.field}-${idx}`}>
-                    <code className="text-ink font-semibold">{m.field}</code>: {m.prompt}
+                    <span className="font-semibold text-ink">
+                      {formatHumanFieldLabel(m.field)}:
+                    </span>{" "}
+                    {m.prompt || formatMissingFieldQuestion(m)}
                   </li>
                 ))}
               </ul>
@@ -187,16 +192,13 @@ export function ExtractionReviewSection({
           )}
 
           {missingFacts.length > 0 && (
-            <div>
+            <div data-testid="missing-case-details-panel">
               <div className="font-bold text-ink">
                 Missing / Unknown Case Details ({missingFacts.length})
               </div>
-              <ul className="list-disc pl-4 mt-1 space-y-0.5 text-ink-muted">
+              <ul className="list-disc pl-4 mt-1 space-y-1 text-ink-muted">
                 {missingFacts.map((m, idx) => (
-                  <li key={`${m.field}-${idx}`}>
-                    <code className="text-ink font-semibold">{m.field}</code> ({m.importance}):{" "}
-                    {m.prompt}
-                  </li>
+                  <li key={`${m.field}-${idx}`}>{formatMissingFieldQuestion(m)}</li>
                 ))}
               </ul>
             </div>
@@ -236,7 +238,13 @@ export function ExtractionReviewSection({
                   <div className="font-semibold flex flex-wrap justify-between gap-2 text-ink">
                     <span>
                       Run #{index + 1} &middot; {recOrder ? `Recording #${recOrder}` : "Recording"}{" "}
-                      ({d.source_transcript_layer})
+                      (
+                      {d.source_transcript_layer === "worker_edited_transcript"
+                        ? "Worker-edited transcript"
+                        : d.source_transcript_layer === "raw_transcript"
+                        ? "Original transcript"
+                        : d.source_transcript_layer}
+                      )
                     </span>
                     <span className="uppercase text-violet-label">{d.extraction_status}</span>
                   </div>

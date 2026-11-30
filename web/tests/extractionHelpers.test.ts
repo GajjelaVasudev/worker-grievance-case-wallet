@@ -1,16 +1,25 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
 import test from "node:test";
+import { buildSync } from "esbuild";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
   ApiError,
   extractVoiceCaseDraft,
   type ExtractionDraft,
   type FieldProvenanceEntry,
+  type GrievanceCase,
   type PaymentDiscrepancyDetails,
   type VoiceRecording,
 } from "../src/api/client.ts";
 import {
   collectLatestRejectedClaims,
   collectUnresolvedConflicts,
+  formatHumanFieldLabel,
+  formatMissingFieldQuestion,
   groupMissingAndFollowupItems,
   markFieldAsWorkerEdited,
   resolveConflictIntoDetails,
@@ -270,3 +279,191 @@ test("rejected claims, unresolved conflicts, and missing/followup grouping behav
   assert.equal(grouped.missingFacts.length, 1);
   assert.equal(grouped.followupQuestions.length, 1);
 });
+
+test("missing-field helpers return exact worker-friendly questions without leaking internal variable names", () => {
+  assert.equal(
+    formatMissingFieldQuestion({ field: "incentive_scheme_name", prompt: "raw backend prompt" }),
+    "What was the name of the incentive scheme or guarantee?"
+  );
+  assert.equal(
+    formatMissingFieldQuestion({ field: "affected_order_or_trip_ids", prompt: "raw backend prompt" }),
+    "Do you have any order IDs or trip IDs related to the missed payment?"
+  );
+  assert.equal(
+    formatMissingFieldQuestion({ field: "support_contact_summary", prompt: "raw backend prompt" }),
+    "Have you contacted platform support about this issue? If yes, when?"
+  );
+  assert.equal(
+    formatMissingFieldQuestion({ field: "prior_ticket_id", prompt: "raw backend prompt" }),
+    "Do you have a support ticket number?"
+  );
+
+  // Unknown snake_case backend field never leaks snake_case identifier even if prompt contains one
+  const unknownQuestion = formatMissingFieldQuestion({
+    field: "custom_internal_metric",
+    prompt: "Please provide custom_internal_metric",
+  });
+  assert.doesNotMatch(unknownQuestion, /\b[a-z]+_[a-z0-9_]+\b/);
+  assert.equal(formatHumanFieldLabel("incentive_scheme_name"), "Incentive Scheme or Guarantee");
+  assert.equal(formatHumanFieldLabel("prior_ticket_id"), "Support Ticket Number");
+});
+
+function loadExtractionReviewSectionComponent() {
+  const bundle = buildSync({
+    entryPoints: [path.resolve("src/components/ExtractionReviewSection.tsx")],
+    bundle: true,
+    write: false,
+    format: "cjs",
+    platform: "node",
+    jsx: "automatic",
+    external: ["react", "react/jsx-runtime", "react-dom", "react-dom/server"],
+  });
+  const mod = { exports: {} as { ExtractionReviewSection: React.ComponentType<Record<string, unknown>> } };
+  const localRequire = createRequire(import.meta.url);
+  const fn = new Function("require", "module", "exports", bundle.outputFiles[0].text);
+  fn(localRequire, mod, mod.exports);
+  return mod.exports.ExtractionReviewSection;
+}
+
+test("Case Review Missing / Unknown Case Details renders only missing fields with natural-language questions and no backend names", () => {
+  const ExtractionReviewSection = loadExtractionReviewSectionComponent();
+
+  const partialMissingCase = {
+    id: "case-1",
+    case_code: "WGW-2026-0001",
+    worker_id: "worker-local",
+    category: "payment_discrepancy",
+    platform: "swiggy",
+    jurisdiction_state: null,
+    status: "draft",
+    summary_title: "Missing weekly incentive",
+    draft_details: {
+      platform: "swiggy",
+      work_city: "Bengaluru",
+      payout_cycle_raw: "this week",
+      payout_cycle_start: null,
+      payout_cycle_end: null,
+      incentive_scheme_name: null,
+      expected_amount_inr: null,
+      received_amount_inr: null,
+      discrepancy_amount_inr: 850,
+      currency: "INR",
+      work_completed_summary: "Eligible trips completed",
+      affected_order_or_trip_ids: ["ORD-100"],
+      prior_ticket_id: null,
+      support_contact_summary: "Contacted support twice",
+      support_response_summary: null,
+      issue_description: "Weekly incentive not included",
+    },
+    field_provenance: null,
+    confirmed_details: null,
+    confirmed_at: null,
+    worker_confirmation_note: null,
+    missing_fields: [
+      {
+        field: "incentive_scheme_name",
+        importance: "helpful",
+        prompt: "What was the name or condition of the incentive/guarantee scheme?",
+      },
+      {
+        field: "prior_ticket_id",
+        importance: "helpful",
+        prompt: "If you raised a support ticket, what is the ticket ID?",
+      },
+    ],
+    evidence_items: [],
+    evidence_checklist: {
+      category: "payment_discrepancy",
+      supported: true,
+      items: [],
+      essential_total: 2,
+      essential_uploaded: 0,
+      essential_missing: 2,
+      helpful_total: 2,
+      helpful_uploaded: 0,
+      helpful_missing: 2,
+      ready_for_escalation: false,
+    },
+    routing: {
+      route_status: "verified",
+      status_message: "Verified",
+      reason: null,
+      platform_channels: [],
+      statutory_channels: [],
+    },
+    voice_recordings: [],
+    extraction_drafts: [],
+    timeline: [],
+    created_at: "2026-11-30T00:00:00Z",
+    updated_at: "2026-11-30T00:00:00Z",
+  } satisfies GrievanceCase;
+
+  const partialHtml = renderToStaticMarkup(
+    React.createElement(ExtractionReviewSection, {
+      capabilities: null,
+      selectedCase: partialMissingCase,
+      dismissedConflictKeys: {},
+      onDismissConflict: () => {},
+      onApplyConflict: () => {},
+    })
+  );
+
+  // Only the 2 actually missing fields are displayed
+  assert.match(partialHtml, /Missing \/ Unknown Case Details \(2\)/);
+  assert.match(partialHtml, /What was the name of the incentive scheme or guarantee\?/);
+  assert.match(partialHtml, /Do you have a support ticket number\?/);
+  assert.doesNotMatch(
+    partialHtml,
+    /Do you have any order IDs or trip IDs related to the missed payment\?/
+  );
+  assert.doesNotMatch(
+    partialHtml,
+    /Have you contacted platform support about this issue\? If yes, when\?/
+  );
+
+  // Also test when all 4 fields are missing + ensure zero backend variable names appear
+  const allFourCase: GrievanceCase = {
+    ...partialMissingCase,
+    missing_fields: [
+      { field: "incentive_scheme_name", importance: "helpful", prompt: "" },
+      { field: "affected_order_or_trip_ids", importance: "helpful", prompt: "" },
+      { field: "support_contact_summary", importance: "helpful", prompt: "" },
+      { field: "prior_ticket_id", importance: "helpful", prompt: "" },
+    ],
+  };
+
+  const fullHtml = renderToStaticMarkup(
+    React.createElement(ExtractionReviewSection, {
+      capabilities: null,
+      selectedCase: allFourCase,
+      dismissedConflictKeys: {},
+      onDismissConflict: () => {},
+      onApplyConflict: () => {},
+    })
+  );
+
+  assert.match(fullHtml, /Missing \/ Unknown Case Details \(4\)/);
+  assert.match(fullHtml, /What was the name of the incentive scheme or guarantee\?/);
+  assert.match(fullHtml, /Do you have any order IDs or trip IDs related to the missed payment\?/);
+  assert.match(fullHtml, /Have you contacted platform support about this issue\? If yes, when\?/);
+  assert.match(fullHtml, /Do you have a support ticket number\?/);
+
+  for (const forbidden of [
+    "incentive_scheme_name",
+    "affected_order_or_trip_ids",
+    "support_contact_summary",
+    "prior_ticket_id",
+    "(helpful)",
+    "(important)",
+  ]) {
+    assert.equal(fullHtml.includes(forbidden), false, `Forbidden internal name leaked: ${forbidden}`);
+  }
+
+  // Ensure ExtractionReviewSection source also never prints <code>{m.field}</code> or <code>{item.field}</code>
+  const componentSource = fs.readFileSync(
+    path.resolve("src/components/ExtractionReviewSection.tsx"),
+    "utf8"
+  );
+  assert.doesNotMatch(componentSource, /<code>\s*\{(m|item|rc)\.field\}\s*<\/code>/);
+});
+
