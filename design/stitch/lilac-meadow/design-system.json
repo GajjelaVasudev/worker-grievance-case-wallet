@@ -1,0 +1,171 @@
+{
+  "displayName": "Lilac Meadow",
+  "styleGuidelines": "## Brand & Style\n\nThis design system expresses a gentle, comforting, and reassuring presence through a soft, playful aesthetic. Designed for modern lifestyle, personal wellness, education, and mindful consumer platforms, the visual language balances lightweight modernism with friendly, human-centric organic curves. \n\nThe style relies on generous whitespace bathed in airy, lilac-tinted light, grounding deep charcoal typography, and pillowy, tactile components. Interactions feel cushioned and welcoming, mitigating cognitive fatigue and evoking reassurance, clarity, and delight.\n\n## Layout & Spacing\n\nThis design system uses a fluid 12-column grid on desktop screens (max-width `1280px`), adapting to an 8-column layout on tablet (`768px - 1024px`) and a 4-column layout on mobile (`< 768px`).\n\nLayouts prioritize open space to reinforce an airy, uncluttered feel. Components receive generous inner padding to emulate pillowy soft cushions. Layout transitions between breakpoints must favor vertical stacking over crowded horizontal density.\n\n## Elevation & Depth\n\nVisual hierarchy is communicated primarily through **tonal layering** and **plush ambient diffusion**:\n\n- **Layer 0 (Base Canvas):** `#FAF9FD`.\n- **Layer 1 (Card & Section Surfaces):** Pure `#FFFFFF` or `#F2EFF9`, defined by subtle borders (`rgba(157, 141, 241, 0.12)`) rather than heavy edges.\n- **Layer 2 (Floating & Interactive Surfaces):** Uses ultra-soft, low-opacity ambient shadows tinted in lavender (`0 10px 30px -10px rgba(157, 141, 241, 0.18)`), creating a weightless hover effect.\n- **Layer 3 (Modals & Overlays):** Tinted backdrop blurs (`backdrop-filter: blur(12px)`) combined with a soft lavender-tinted overlay veil (`rgba(31, 33, 46, 0.25)`).\n\n## Components\n\n- **Buttons:**\n  - *Primary:* Pill-shaped, `#1F212E` background with `#FAF9FD` text; on hover, shifts gently upward with a cushioned shadow.\n  - *Secondary / Tinted:* Pill-shaped, `#F2EFF9` background with `#9D8DF1` text, elevating on interaction.\n  - *Accent:* Muted powder rose (`#F8B4C4`) or lavender (`#9D8DF1`) for friendly calls-to-action.\n- **Chips & Tags:**\n  - Fully rounded pills with generous horizontal padding (`0.75rem`), styled with pastel violet tint or powder mint borders and playful micro-indicators.\n- **Input Fields:**\n  - Pill-shaped field containers with a background of `#FFFFFF`, bordered by translucent lavender (`#C5BAF7`), expanding into a glowing, diffused lavender focus ring with no sharp corners.\n- **Cards:**\n  - Cloud-like panels finished in pure white or soft lilac tint (`#F2EFF9`), generous internal padding (`space-xl`), `rounded-xl` corners, and ambient lavender-tinted drop shadows.\n- **Checkboxes & Radios:**\n  - Radios remain circular pills; checkboxes feature super-rounded square geometry (`radius: 8px`). Active states fill with `#9D8DF1` housing a soft white check icon.\n- **Avatars & Floating Badges:**\n  - Circular or smooth squircle avatars complemented by organic pill status chips that nestle along edges to convey warmth and accessibility.",
+  "theme": {
+    "colorMode": "LIGHT",
+    "font": "PLUS_JAKARTA_SANS",
+    "roundness": "ROUND_FULL",
+    "customColor": "#1f212e",
+    "headlineFont": "PLUS_JAKARTA_SANS",
+    "bodyFont": "PLUS_JAKARTA_SANS",
+    "labelFont": "PLUS_JAKARTA_SANS",
+    "namedColors": {
+      "primary": "#080a17",
+      "on_primary_fixed": "#191b28",
+      "on_tertiary_container": "#4e9778",
+      "on_tertiary_fixed_variant": "#005139",
+      "on_background": "#1a1c1e",
+      "primary_fixed_dim": "#c5c5d7",
+      "error": "#ba1a1a",
+      "inverse_primary": "#c5c5d7",
+      "primary_fixed": "#e1e1f3",
+      "on_primary": "#ffffff",
+      "tertiary_fixed": "#a7f2ce",
+      "on_error": "#ffffff",
+      "secondary_fixed": "#e6deff",
+      "on_surface": "#1a1c1e",
+      "outline": "#77767c",
+      "inverse_on_surface": "#f1f0f4",
+      "on_secondary_container": "#3c2a89",
+      "surface_container": "#eeedf1",
+      "on_tertiary": "#ffffff",
+      "error_container": "#ffdad6",
+      "surface": "#faf9fd",
+      "surface_bright": "#faf9fd",
+      "secondary_container": "#a898fd",
+      "surface_container_low": "#f4f3f7",
+      "surface_variant": "#e3e2e6",
+      "background": "#faf9fd",
+      "primary_container": "#1f212e",
+      "outline_variant": "#c7c5cc",
+      "secondary_fixed_dim": "#c9beff",
+      "on_tertiary_fixed": "#002115",
+      "on_primary_fixed_variant": "#444654",
+      "on_surface_variant": "#46464c",
+      "on_secondary_fixed": "#1b0062",
+      "tertiary_fixed_dim": "#8cd6b3",
+      "surface_container_highest": "#e3e2e6",
+      "surface_container_high": "#e8e8ec",
+      "on_secondary": "#ffffff",
+      "surface_dim": "#dad9dd",
+      "tertiary": "#000f08",
+      "tertiary_container": "#00281a",
+      "on_error_container": "#93000a",
+      "inverse_surface": "#2f3033",
+      "secondary": "#6050af",
+      "surface_tint": "#5c5d6d",
+      "on_primary_container": "#878898",
+      "on_secondary_fixed_variant": "#483795",
+      "surface_container_lowest": "#ffffff"
+    },
+    "designMd": "---\nname: Lilac Meadow\ncolors:\n  surface: '#faf9fd'\n  surface-dim: '#dad9dd'\n  surface-bright: '#faf9fd'\n  surface-container-lowest: '#ffffff'\n  surface-container-low: '#f4f3f7'\n  surface-container: '#eeedf1'\n  surface-container-high: '#e8e8ec'\n  surface-container-highest: '#e3e2e6'\n  on-surface: '#1a1c1e'\n  on-surface-variant: '#46464c'\n  inverse-surface: '#2f3033'\n  inverse-on-surface: '#f1f0f4'\n  outline: '#77767c'\n  outline-variant: '#c7c5cc'\n  surface-tint: '#5c5d6d'\n  primary: '#080a17'\n  on-primary: '#ffffff'\n  primary-container: '#1f212e'\n  on-primary-container: '#878898'\n  inverse-primary: '#c5c5d7'\n  secondary: '#6050af'\n  on-secondary: '#ffffff'\n  secondary-container: '#a898fd'\n  on-secondary-container: '#3c2a89'\n  tertiary: '#000f08'\n  on-tertiary: '#ffffff'\n  tertiary-container: '#00281a'\n  on-tertiary-container: '#4e9778'\n  error: '#ba1a1a'\n  on-error: '#ffffff'\n  error-container: '#ffdad6'\n  on-error-container: '#93000a'\n  primary-fixed: '#e1e1f3'\n  primary-fixed-dim: '#c5c5d7'\n  on-primary-fixed: '#191b28'\n  on-primary-fixed-variant: '#444654'\n  secondary-fixed: '#e6deff'\n  secondary-fixed-dim: '#c9beff'\n  on-secondary-fixed: '#1b0062'\n  on-secondary-fixed-variant: '#483795'\n  tertiary-fixed: '#a7f2ce'\n  tertiary-fixed-dim: '#8cd6b3'\n  on-tertiary-fixed: '#002115'\n  on-tertiary-fixed-variant: '#005139'\n  background: '#faf9fd'\n  on-background: '#1a1c1e'\n  surface-variant: '#e3e2e6'\ntypography:\n  display:\n    fontFamily: Plus Jakarta Sans\n    fontSize: 56px\n    fontWeight: '700'\n    lineHeight: 68px\n    letterSpacing: -0.02em\n  display-mobile:\n    fontFamily: Plus Jakarta Sans\n    fontSize: 36px\n    fontWeight: '700'\n    lineHeight: 44px\n    letterSpacing: -0.01em\n  headline-lg:\n    fontFamily: Plus Jakarta Sans\n    fontSize: 40px\n    fontWeight: '700'\n    lineHeight: 48px\n    letterSpacing: -0.015em\n  headline-lg-mobile:\n    fontFamily: Plus Jakarta Sans\n    fontSize: 28px\n    fontWeight: '700'\n    lineHeight: 36px\n    letterSpacing: -0.01em\n  headline-md:\n    fontFamily: Plus Jakarta Sans\n    fontSize: 28px\n    fontWeight: '600'\n    lineHeight: 36px\n    letterSpacing: -0.01em\n  headline-sm:\n    fontFamily: Plus Jakarta Sans\n    fontSize: 22px\n    fontWeight: '600'\n    lineHeight: 30px\n  title-lg:\n    fontFamily: Plus Jakarta Sans\n    fontSize: 18px\n    fontWeight: '600'\n    lineHeight: 26px\n  title-md:\n    fontFamily: Plus Jakarta Sans\n    fontSize: 16px\n    fontWeight: '600'\n    lineHeight: 24px\n  body-lg:\n    fontFamily: Plus Jakarta Sans\n    fontSize: 18px\n    fontWeight: '400'\n    lineHeight: 28px\n  body-md:\n    fontFamily: Plus Jakarta Sans\n    fontSize: 15px\n    fontWeight: '400'\n    lineHeight: 24px\n  body-sm:\n    fontFamily: Plus Jakarta Sans\n    fontSize: 13px\n    fontWeight: '400'\n    lineHeight: 20px\n  label-md:\n    fontFamily: Plus Jakarta Sans\n    fontSize: 14px\n    fontWeight: '600'\n    lineHeight: 20px\n    letterSpacing: 0.01em\n  label-sm:\n    fontFamily: Plus Jakarta Sans\n    fontSize: 12px\n    fontWeight: '600'\n    lineHeight: 16px\n    letterSpacing: 0.02em\nrounded:\n  sm: 0.5rem\n  DEFAULT: 1rem\n  md: 1.5rem\n  lg: 2rem\n  xl: 3rem\n  full: 9999px\nspacing:\n  gutter: 1.5rem\n  gutter-mobile: 1rem\n  margin: 2.5rem\n  margin-mobile: 1.25rem\n  space-xs: 0.25rem\n  space-sm: 0.5rem\n  space-md: 1rem\n  space-lg: 1.5rem\n  space-xl: 2.5rem\n---\n\n## Brand & Style\n\nThis design system expresses a gentle, comforting, and reassuring presence through a soft, playful aesthetic. Designed for modern lifestyle, personal wellness, education, and mindful consumer platforms, the visual language balances lightweight modernism with friendly, human-centric organic curves. \n\nThe style relies on generous whitespace bathed in airy, lilac-tinted light, grounding deep charcoal typography, and pillowy, tactile components. Interactions feel cushioned and welcoming, mitigating cognitive fatigue and evoking reassurance, clarity, and delight.\n\n## Colors\n\nThe palette revolves around an ethereal lilac-tinted white base that creates a gentle, low-glare canvas.\n\n- **Background Canvas (`#FAF9FD`) & Surface Neutral (`#F2EFF9`):** Establish an airy, calming environment without sterile pure whites.\n- **Primary Ink (`#1F212E`):** A soft, warm charcoal that ensures high legibility without the harshness of pitch black.\n- **Secondary Lavender (`#9D8DF1`) & Pastel Violet (`#C5BAF7`):** Act as primary interactive anchors, soft focus states, and warm focal highlights.\n- **Tertiary Accents (`#8FD9B6` Powder Mint and `#F8B4C4` Powder Rose):** Deployed selectively for badges, gentle status updates, positive feedback, and playful graphic ornaments.\n\n## Typography\n\nThe typographic hierarchy relies on **Plus Jakarta Sans** across all levels, taking advantage of its rounded geometric geometry and open apertures to reinforce an optimistic and friendly tone.\n\n- Headlines utilize generous line heights and tight letter spacing to feel compact, bubbly, and confident.\n- Body copy maintains open vertical rhythm to maximize readability across soft lilac backgrounds.\n- Mobile scaling ensures large display types step down gracefully below 32px thresholds, preventing horizontal overflow while sustaining visual energy.\n\n## Layout & Spacing\n\nThis design system uses a fluid 12-column grid on desktop screens (max-width `1280px`), adapting to an 8-column layout on tablet (`768px - 1024px`) and a 4-column layout on mobile (`< 768px`).\n\nLayouts prioritize open space to reinforce an airy, uncluttered feel. Components receive generous inner padding to emulate pillowy soft cushions. Layout transitions between breakpoints must favor vertical stacking over crowded horizontal density.\n\n## Elevation & Depth\n\nVisual hierarchy is communicated primarily through **tonal layering** and **plush ambient diffusion**:\n\n- **Layer 0 (Base Canvas):** `#FAF9FD`.\n- **Layer 1 (Card & Section Surfaces):** Pure `#FFFFFF` or `#F2EFF9`, defined by subtle borders (`rgba(157, 141, 241, 0.12)`) rather than heavy edges.\n- **Layer 2 (Floating & Interactive Surfaces):** Uses ultra-soft, low-opacity ambient shadows tinted in lavender (`0 10px 30px -10px rgba(157, 141, 241, 0.18)`), creating a weightless hover effect.\n- **Layer 3 (Modals & Overlays):** Tinted backdrop blurs (`backdrop-filter: blur(12px)`) combined with a soft lavender-tinted overlay veil (`rgba(31, 33, 46, 0.25)`).\n\n## Shapes\n\nThe shape system adopts a **pill-shaped (`3`)** standard:\n- Primary interactive elements (buttons, inputs, badge tags, search bars) utilize fully circular or pill caps (`border-radius: 9999px` or `2rem+`).\n- Content containers, panels, and cards adopt large, pillowy rounded corners (`1.5rem` to `2rem`) to eliminate harsh angles and communicate comfort.\n\n## Components\n\n- **Buttons:**\n  - *Primary:* Pill-shaped, `#1F212E` background with `#FAF9FD` text; on hover, shifts gently upward with a cushioned shadow.\n  - *Secondary / Tinted:* Pill-shaped, `#F2EFF9` background with `#9D8DF1` text, elevating on interaction.\n  - *Accent:* Muted powder rose (`#F8B4C4`) or lavender (`#9D8DF1`) for friendly calls-to-action.\n- **Chips & Tags:**\n  - Fully rounded pills with generous horizontal padding (`0.75rem`), styled with pastel violet tint or powder mint borders and playful micro-indicators.\n- **Input Fields:**\n  - Pill-shaped field containers with a background of `#FFFFFF`, bordered by translucent lavender (`#C5BAF7`), expanding into a glowing, diffused lavender focus ring with no sharp corners.\n- **Cards:**\n  - Cloud-like panels finished in pure white or soft lilac tint (`#F2EFF9`), generous internal padding (`space-xl`), `rounded-xl` corners, and ambient lavender-tinted drop shadows.\n- **Checkboxes & Radios:**\n  - Radios remain circular pills; checkboxes feature super-rounded square geometry (`radius: 8px`). Active states fill with `#9D8DF1` housing a soft white check icon.\n- **Avatars & Floating Badges:**\n  - Circular or smooth squircle avatars complemented by organic pill status chips that nestle along edges to convey warmth and accessibility.",
+    "colorVariant": "FIDELITY",
+    "overridePrimaryColor": "#1f212e",
+    "overrideSecondaryColor": "#9d8df1",
+    "overrideTertiaryColor": "#8fd9b6",
+    "overrideNeutralColor": "#faf9fd",
+    "spacingScale": 2,
+    "typography": {
+      "headline-sm": {
+        "fontFamily": "Plus Jakarta Sans",
+        "fontSize": "22px",
+        "fontWeight": "600",
+        "lineHeight": "30px"
+      },
+      "display-mobile": {
+        "fontFamily": "Plus Jakarta Sans",
+        "fontSize": "36px",
+        "fontWeight": "700",
+        "lineHeight": "44px",
+        "letterSpacing": "-0.01em"
+      },
+      "headline-md": {
+        "fontFamily": "Plus Jakarta Sans",
+        "fontSize": "28px",
+        "fontWeight": "600",
+        "lineHeight": "36px",
+        "letterSpacing": "-0.01em"
+      },
+      "headline-lg": {
+        "fontFamily": "Plus Jakarta Sans",
+        "fontSize": "40px",
+        "fontWeight": "700",
+        "lineHeight": "48px",
+        "letterSpacing": "-0.015em"
+      },
+      "body-md": {
+        "fontFamily": "Plus Jakarta Sans",
+        "fontSize": "15px",
+        "fontWeight": "400",
+        "lineHeight": "24px"
+      },
+      "display": {
+        "fontFamily": "Plus Jakarta Sans",
+        "fontSize": "56px",
+        "fontWeight": "700",
+        "lineHeight": "68px",
+        "letterSpacing": "-0.02em"
+      },
+      "headline-lg-mobile": {
+        "fontFamily": "Plus Jakarta Sans",
+        "fontSize": "28px",
+        "fontWeight": "700",
+        "lineHeight": "36px",
+        "letterSpacing": "-0.01em"
+      },
+      "label-md": {
+        "fontFamily": "Plus Jakarta Sans",
+        "fontSize": "14px",
+        "fontWeight": "600",
+        "lineHeight": "20px",
+        "letterSpacing": "0.01em"
+      },
+      "body-lg": {
+        "fontFamily": "Plus Jakarta Sans",
+        "fontSize": "18px",
+        "fontWeight": "400",
+        "lineHeight": "28px"
+      },
+      "title-md": {
+        "fontFamily": "Plus Jakarta Sans",
+        "fontSize": "16px",
+        "fontWeight": "600",
+        "lineHeight": "24px"
+      },
+      "body-sm": {
+        "fontFamily": "Plus Jakarta Sans",
+        "fontSize": "13px",
+        "fontWeight": "400",
+        "lineHeight": "20px"
+      },
+      "label-sm": {
+        "fontFamily": "Plus Jakarta Sans",
+        "fontSize": "12px",
+        "fontWeight": "600",
+        "lineHeight": "16px",
+        "letterSpacing": "0.02em"
+      },
+      "title-lg": {
+        "fontFamily": "Plus Jakarta Sans",
+        "fontSize": "18px",
+        "fontWeight": "600",
+        "lineHeight": "26px"
+      }
+    },
+    "spacing": {
+      "margin-mobile": "1.25rem",
+      "gutter": "1.5rem",
+      "space-lg": "1.5rem",
+      "space-xl": "2.5rem",
+      "gutter-mobile": "1rem",
+      "space-sm": "0.5rem",
+      "space-xs": "0.25rem",
+      "margin": "2.5rem",
+      "space-md": "1rem"
+    },
+    "headlineFontFamily": "Plus Jakarta Sans",
+    "bodyFontFamily": "Plus Jakarta Sans",
+    "labelFontFamily": "Plus Jakarta Sans"
+  },
+  "manifestJson": "{\"source\":\"harness\",\"isGeneratingComponents\":false,\"designMd\":\"---\\nname: Lilac Meadow\\ncolors:\\n  surface: '#faf9fd'\\n  surface-dim: '#dad9dd'\\n  surface-bright: '#faf9fd'\\n  surface-container-lowest: '#ffffff'\\n  surface-container-low: '#f4f3f7'\\n  surface-container: '#eeedf1'\\n  surface-container-high: '#e8e8ec'\\n  surface-container-highest: '#e3e2e6'\\n  on-surface: '#1a1c1e'\\n  on-surface-variant: '#46464c'\\n  inverse-surface: '#2f3033'\\n  inverse-on-surface: '#f1f0f4'\\n  outline: '#77767c'\\n  outline-variant: '#c7c5cc'\\n  surface-tint: '#5c5d6d'\\n  primary: '#080a17'\\n  on-primary: '#ffffff'\\n  primary-container: '#1f212e'\\n  on-primary-container: '#878898'\\n  inverse-primary: '#c5c5d7'\\n  secondary: '#6050af'\\n  on-secondary: '#ffffff'\\n  secondary-container: '#a898fd'\\n  on-secondary-container: '#3c2a89'\\n  tertiary: '#000f08'\\n  on-tertiary: '#ffffff'\\n  tertiary-container: '#00281a'\\n  on-tertiary-container: '#4e9778'\\n  error: '#ba1a1a'\\n  on-error: '#ffffff'\\n  error-container: '#ffdad6'\\n  on-error-container: '#93000a'\\n  primary-fixed: '#e1e1f3'\\n  primary-fixed-dim: '#c5c5d7'\\n  on-primary-fixed: '#191b28'\\n  on-primary-fixed-variant: '#444654'\\n  secondary-fixed: '#e6deff'\\n  secondary-fixed-dim: '#c9beff'\\n  on-secondary-fixed: '#1b0062'\\n  on-secondary-fixed-variant: '#483795'\\n  tertiary-fixed: '#a7f2ce'\\n  tertiary-fixed-dim: '#8cd6b3'\\n  on-tertiary-fixed: '#002115'\\n  on-tertiary-fixed-variant: '#005139'\\n  background: '#faf9fd'\\n  on-background: '#1a1c1e'\\n  surface-variant: '#e3e2e6'\\ntypography:\\n  display:\\n    fontFamily: Plus Jakarta Sans\\n    fontSize: 56px\\n    fontWeight: '700'\\n    lineHeight: 68px\\n    letterSpacing: -0.02em\\n  display-mobile:\\n    fontFamily: Plus Jakarta Sans\\n    fontSize: 36px\\n    fontWeight: '700'\\n    lineHeight: 44px\\n    letterSpacing: -0.01em\\n  headline-lg:\\n    fontFamily: Plus Jakarta Sans\\n    fontSize: 40px\\n    fontWeight: '700'\\n    lineHeight: 48px\\n    letterSpacing: -0.015em\\n  headline-lg-mobile:\\n    fontFamily: Plus Jakarta Sans\\n    fontSize: 28px\\n    fontWeight: '700'\\n    lineHeight: 36px\\n    letterSpacing: -0.01em\\n  headline-md:\\n    fontFamily: Plus Jakarta Sans\\n    fontSize: 28px\\n    fontWeight: '600'\\n    lineHeight: 36px\\n    letterSpacing: -0.01em\\n  headline-sm:\\n    fontFamily: Plus Jakarta Sans\\n    fontSize: 22px\\n    fontWeight: '600'\\n    lineHeight: 30px\\n  title-lg:\\n    fontFamily: Plus Jakarta Sans\\n    fontSize: 18px\\n    fontWeight: '600'\\n    lineHeight: 26px\\n  title-md:\\n    fontFamily: Plus Jakarta Sans\\n    fontSize: 16px\\n    fontWeight: '600'\\n    lineHeight: 24px\\n  body-lg:\\n    fontFamily: Plus Jakarta Sans\\n    fontSize: 18px\\n    fontWeight: '400'\\n    lineHeight: 28px\\n  body-md:\\n    fontFamily: Plus Jakarta Sans\\n    fontSize: 15px\\n    fontWeight: '400'\\n    lineHeight: 24px\\n  body-sm:\\n    fontFamily: Plus Jakarta Sans\\n    fontSize: 13px\\n    fontWeight: '400'\\n    lineHeight: 20px\\n  label-md:\\n    fontFamily: Plus Jakarta Sans\\n    fontSize: 14px\\n    fontWeight: '600'\\n    lineHeight: 20px\\n    letterSpacing: 0.01em\\n  label-sm:\\n    fontFamily: Plus Jakarta Sans\\n    fontSize: 12px\\n    fontWeight: '600'\\n    lineHeight: 16px\\n    letterSpacing: 0.02em\\nrounded:\\n  sm: 0.5rem\\n  DEFAULT: 1rem\\n  md: 1.5rem\\n  lg: 2rem\\n  xl: 3rem\\n  full: 9999px\\nspacing:\\n  gutter: 1.5rem\\n  gutter-mobile: 1rem\\n  margin: 2.5rem\\n  margin-mobile: 1.25rem\\n  space-xs: 0.25rem\\n  space-sm: 0.5rem\\n  space-md: 1rem\\n  space-lg: 1.5rem\\n  space-xl: 2.5rem\\n---\\n\\n## Brand & Style\\n\\nThis design system expresses a gentle, comforting, and reassuring presence through a soft, playful aesthetic. Designed for modern lifestyle, personal wellness, education, and mindful consumer platforms, the visual language balances lightweight modernism with friendly, human-centric organic curves. \\n\\nThe style relies on generous whitespace bathed in airy, lilac-tinted light, grounding deep charcoal typography, and pillowy, tactile components. Interactions feel cushioned and welcoming, mitigating cognitive fatigue and evoking reassurance, clarity, and delight.\\n\\n## Colors\\n\\nThe palette revolves around an ethereal lilac-tinted white base that creates a gentle, low-glare canvas.\\n\\n- **Background Canvas (`#FAF9FD`) & Surface Neutral (`#F2EFF9`):** Establish an airy, calming environment without sterile pure whites.\\n- **Primary Ink (`#1F212E`):** A soft, warm charcoal that ensures high legibility without the harshness of pitch black.\\n- **Secondary Lavender (`#9D8DF1`) & Pastel Violet (`#C5BAF7`):** Act as primary interactive anchors, soft focus states, and warm focal highlights.\\n- **Tertiary Accents (`#8FD9B6` Powder Mint and `#F8B4C4` Powder Rose):** Deployed selectively for badges, gentle status updates, positive feedback, and playful graphic ornaments.\\n\\n## Typography\\n\\nThe typographic hierarchy relies on **Plus Jakarta Sans** across all levels, taking advantage of its rounded geometric geometry and open apertures to reinforce an optimistic and friendly tone.\\n\\n- Headlines utilize generous line heights and tight letter spacing to feel compact, bubbly, and confident.\\n- Body copy maintains open vertical rhythm to maximize readability across soft lilac backgrounds.\\n- Mobile scaling ensures large display types step down gracefully below 32px thresholds, preventing horizontal overflow while sustaining visual energy.\\n\\n## Layout & Spacing\\n\\nThis design system uses a fluid 12-column grid on desktop screens (max-width `1280px`), adapting to an 8-column layout on tablet (`768px - 1024px`) and a 4-column layout on mobile (`\\u003c 768px`).\\n\\nLayouts prioritize open space to reinforce an airy, uncluttered feel. Components receive generous inner padding to emulate pillowy soft cushions. Layout transitions between breakpoints must favor vertical stacking over crowded horizontal density.\\n\\n## Elevation & Depth\\n\\nVisual hierarchy is communicated primarily through **tonal layering** and **plush ambient diffusion**:\\n\\n- **Layer 0 (Base Canvas):** `#FAF9FD`.\\n- **Layer 1 (Card & Section Surfaces):** Pure `#FFFFFF` or `#F2EFF9`, defined by subtle borders (`rgba(157, 141, 241, 0.12)`) rather than heavy edges.\\n- **Layer 2 (Floating & Interactive Surfaces):** Uses ultra-soft, low-opacity ambient shadows tinted in lavender (`0 10px 30px -10px rgba(157, 141, 241, 0.18)`), creating a weightless hover effect.\\n- **Layer 3 (Modals & Overlays):** Tinted backdrop blurs (`backdrop-filter: blur(12px)`) combined with a soft lavender-tinted overlay veil (`rgba(31, 33, 46, 0.25)`).\\n\\n## Shapes\\n\\nThe shape system adopts a **pill-shaped (`3`)** standard:\\n- Primary interactive elements (buttons, inputs, badge tags, search bars) utilize fully circular or pill caps (`border-radius: 9999px` or `2rem+`).\\n- Content containers, panels, and cards adopt large, pillowy rounded corners (`1.5rem` to `2rem`) to eliminate harsh angles and communicate comfort.\\n\\n## Components\\n\\n- **Buttons:**\\n  - *Primary:* Pill-shaped, `#1F212E` background with `#FAF9FD` text; on hover, shifts gently upward with a cushioned shadow.\\n  - *Secondary / Tinted:* Pill-shaped, `#F2EFF9` background with `#9D8DF1` text, elevating on interaction.\\n  - *Accent:* Muted powder rose (`#F8B4C4`) or lavender (`#9D8DF1`) for friendly calls-to-action.\\n- **Chips & Tags:**\\n  - Fully rounded pills with generous horizontal padding (`0.75rem`), styled with pastel violet tint or powder mint borders and playful micro-indicators.\\n- **Input Fields:**\\n  - Pill-shaped field containers with a background of `#FFFFFF`, bordered by translucent lavender (`#C5BAF7`), expanding into a glowing, diffused lavender focus ring with no sharp corners.\\n- **Cards:**\\n  - Cloud-like panels finished in pure white or soft lilac tint (`#F2EFF9`), generous internal padding (`space-xl`), `rounded-xl` corners, and ambient lavender-tinted drop shadows.\\n- **Checkboxes & Radios:**\\n  - Radios remain circular pills; checkboxes feature super-rounded square geometry (`radius: 8px`). Active states fill with `#9D8DF1` housing a soft white check icon.\\n- **Avatars & Floating Badges:**\\n  - Circular or smooth squircle avatars complemented by organic pill status chips that nestle along edges to convey warmth and accessibility.\",\"tokens\":{\"type\":[{\"lineHeight\":\"28px\",\"family\":\"Plus Jakarta Sans\",\"size\":\"18px\",\"id\":\"body-lg\",\"name\":\"Body LG\",\"weight\":\"400\"},{\"family\":\"Plus Jakarta Sans\",\"size\":\"15px\",\"weight\":\"400\",\"name\":\"Body MD\",\"lineHeight\":\"24px\",\"id\":\"body-md\"},{\"id\":\"body-sm\",\"weight\":\"400\",\"name\":\"Body SM\",\"size\":\"13px\",\"family\":\"Plus Jakarta Sans\",\"lineHeight\":\"20px\"},{\"weight\":\"700\",\"size\":\"56px\",\"lineHeight\":\"68px\",\"name\":\"Display\",\"family\":\"Plus Jakarta Sans\",\"letterSpacing\":\"-0.02em\",\"id\":\"display\"},{\"lineHeight\":\"48px\",\"family\":\"Plus Jakarta Sans\",\"size\":\"40px\",\"letterSpacing\":\"-0.015em\",\"name\":\"Headline LG\",\"weight\":\"700\",\"id\":\"headline-lg\"},{\"family\":\"Plus Jakarta Sans\",\"lineHeight\":\"36px\",\"weight\":\"600\",\"size\":\"28px\",\"letterSpacing\":\"-0.01em\",\"name\":\"Headline MD\",\"id\":\"headline-md\"},{\"size\":\"22px\",\"name\":\"Headline SM\",\"lineHeight\":\"30px\",\"weight\":\"600\",\"id\":\"headline-sm\",\"family\":\"Plus Jakarta Sans\"},{\"weight\":\"600\",\"id\":\"label-md\",\"size\":\"14px\",\"name\":\"Label MD\",\"family\":\"Plus Jakarta Sans\",\"letterSpacing\":\"0.01em\",\"lineHeight\":\"20px\"},{\"lineHeight\":\"16px\",\"id\":\"label-sm\",\"family\":\"Plus Jakarta Sans\",\"name\":\"Label SM\",\"size\":\"12px\",\"letterSpacing\":\"0.02em\",\"weight\":\"600\"},{\"lineHeight\":\"26px\",\"weight\":\"600\",\"id\":\"title-lg\",\"size\":\"18px\",\"family\":\"Plus Jakarta Sans\",\"name\":\"Title LG\"},{\"family\":\"Plus Jakarta Sans\",\"weight\":\"600\",\"lineHeight\":\"24px\",\"id\":\"title-md\",\"size\":\"16px\",\"name\":\"Title MD\"}],\"spacing\":[{\"value\":\"1.5rem\",\"id\":\"gutter\",\"name\":\"gutter\"},{\"value\":\"1rem\",\"id\":\"gutter-mobile\",\"name\":\"gutter-mobile\"},{\"id\":\"margin\",\"name\":\"margin\",\"value\":\"2.5rem\"},{\"id\":\"margin-mobile\",\"value\":\"1.25rem\",\"name\":\"margin-mobile\"},{\"name\":\"space-lg\",\"value\":\"1.5rem\",\"id\":\"space-lg\"},{\"value\":\"1rem\",\"name\":\"space-md\",\"id\":\"space-md\"},{\"name\":\"space-sm\",\"id\":\"space-sm\",\"value\":\"0.5rem\"},{\"value\":\"2.5rem\",\"name\":\"space-xl\",\"id\":\"space-xl\"},{\"value\":\"0.25rem\",\"name\":\"space-xs\",\"id\":\"space-xs\"}],\"radius\":[{\"value\":\"9999px\",\"id\":\"DEFAULT\",\"name\":\"DEFAULT\"},{\"value\":\"9999px\",\"name\":\"full\",\"id\":\"full\"},{\"value\":\"2rem\",\"name\":\"lg\",\"id\":\"lg\"},{\"value\":\"1.5rem\",\"id\":\"md\",\"name\":\"md\"},{\"id\":\"sm\",\"value\":\"0.5rem\",\"name\":\"sm\"},{\"name\":\"xl\",\"value\":\"3rem\",\"id\":\"xl\"}],\"colors\":[{\"foreground\":\"#1a1c1e\",\"id\":\"background\",\"name\":\"Background\",\"value\":\"#faf9fd\",\"role\":\"background\"},{\"foreground\":\"#ffffff\",\"role\":\"error\",\"id\":\"error\",\"name\":\"Error\",\"value\":\"#ba1a1a\"},{\"id\":\"error-container\",\"role\":\"error-container\",\"foreground\":\"#93000a\",\"name\":\"Error Container\",\"value\":\"#ffdad6\"},{\"value\":\"#c5c5d7\",\"role\":\"inverse-primary\",\"name\":\"Inverse Primary\",\"id\":\"inverse-primary\"},{\"name\":\"Inverse Surface\",\"value\":\"#2f3033\",\"id\":\"inverse-surface\",\"foreground\":\"#f1f0f4\",\"role\":\"inverse-surface\"},{\"value\":\"#faf9fd\",\"role\":\"neutral\",\"id\":\"neutral\",\"name\":\"Neutral\"},{\"value\":\"#77767c\",\"id\":\"outline\",\"role\":\"outline\",\"name\":\"Outline\"},{\"role\":\"outline-variant\",\"value\":\"#c7c5cc\",\"name\":\"Outline Variant\",\"id\":\"outline-variant\"},{\"foreground\":\"#ffffff\",\"id\":\"primary\",\"role\":\"primary\",\"name\":\"Primary\",\"value\":\"#080a17\"},{\"role\":\"primary-container\",\"foreground\":\"#878898\",\"id\":\"primary-container\",\"name\":\"Primary Container\",\"value\":\"#1f212e\"},{\"value\":\"#e1e1f3\",\"name\":\"Primary Fixed\",\"foreground\":\"#191b28\",\"id\":\"primary-fixed\",\"role\":\"primary-fixed\"},{\"role\":\"primary-fixed-dim\",\"name\":\"Primary Fixed Dim\",\"id\":\"primary-fixed-dim\",\"value\":\"#c5c5d7\"},{\"foreground\":\"#ffffff\",\"role\":\"secondary\",\"value\":\"#6050af\",\"id\":\"secondary\",\"name\":\"Secondary\"},{\"id\":\"secondary-container\",\"name\":\"Secondary Container\",\"foreground\":\"#3c2a89\",\"value\":\"#a898fd\",\"role\":\"secondary-container\"},{\"role\":\"secondary-fixed\",\"foreground\":\"#1b0062\",\"id\":\"secondary-fixed\",\"name\":\"Secondary Fixed\",\"value\":\"#e6deff\"},{\"role\":\"secondary-fixed-dim\",\"name\":\"Secondary Fixed Dim\",\"value\":\"#c9beff\",\"id\":\"secondary-fixed-dim\"},{\"role\":\"surface\",\"id\":\"surface\",\"value\":\"#faf9fd\",\"name\":\"Surface\",\"foreground\":\"#1a1c1e\"},{\"id\":\"surface-bright\",\"role\":\"surface-bright\",\"value\":\"#faf9fd\",\"name\":\"Surface Bright\"},{\"id\":\"surface-container\",\"value\":\"#eeedf1\",\"role\":\"surface-container\",\"name\":\"Surface Container\"},{\"role\":\"surface-container-high\",\"name\":\"Surface Container High\",\"id\":\"surface-container-high\",\"value\":\"#e8e8ec\"},{\"role\":\"surface-container-highest\",\"value\":\"#e3e2e6\",\"name\":\"Surface Container Highest\",\"id\":\"surface-container-highest\"},{\"value\":\"#f4f3f7\",\"role\":\"surface-container-low\",\"name\":\"Surface Container Low\",\"id\":\"surface-container-low\"},{\"value\":\"#ffffff\",\"id\":\"surface-container-lowest\",\"role\":\"surface-container-lowest\",\"name\":\"Surface Container Lowest\"},{\"value\":\"#dad9dd\",\"id\":\"surface-dim\",\"role\":\"surface-dim\",\"name\":\"Surface Dim\"},{\"role\":\"surface-tint\",\"name\":\"Surface Tint\",\"value\":\"#5c5d6d\",\"id\":\"surface-tint\"},{\"name\":\"Surface Variant\",\"id\":\"surface-variant\",\"value\":\"#e3e2e6\",\"role\":\"surface-variant\",\"foreground\":\"#46464c\"},{\"id\":\"tertiary\",\"role\":\"tertiary\",\"value\":\"#000f08\",\"foreground\":\"#ffffff\",\"name\":\"Tertiary\"},{\"foreground\":\"#4e9778\",\"role\":\"tertiary-container\",\"id\":\"tertiary-container\",\"value\":\"#00281a\",\"name\":\"Tertiary Container\"},{\"role\":\"tertiary-fixed\",\"name\":\"Tertiary Fixed\",\"foreground\":\"#002115\",\"id\":\"tertiary-fixed\",\"value\":\"#a7f2ce\"},{\"role\":\"tertiary-fixed-dim\",\"name\":\"Tertiary Fixed Dim\",\"value\":\"#8cd6b3\",\"id\":\"tertiary-fixed-dim\"}],\"surface\":{\"light\":{\"foreground\":\"#1a1c1e\",\"outline\":\"#c7c5cc\",\"onSurface\":\"#46464c\",\"background\":\"#faf9fd\",\"surface\":\"#eeedf1\"},\"dark\":{\"surface\":\"#eeedf1\",\"foreground\":\"#1a1c1e\",\"onSurface\":\"#46464c\",\"outline\":\"#c7c5cc\",\"background\":\"#faf9fd\"}}},\"identity\":{\"name\":\"Lilac Meadow\"},\"version\":1}"
+}

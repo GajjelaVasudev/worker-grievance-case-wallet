@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/><meta content="mobile_stack" name="shell-type"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{width:100%;margin:0;padding:0;min-height:100%;}body{overscroll-behavior-y:none;-webkit-tap-highlight-color:transparent;}.pb-safe{padding-bottom:env(safe-area-inset-bottom,0px);}.pt-safe{padding-top:env(safe-area-inset-top,0px);}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script><script id="tailwind-config">tailwind.config = {
+  darkMode: "class",
+  theme: {
+    extend: {
+      "colors": {
+        "on-secondary-fixed": "#1b0062",
+        "surface-container-highest": "#e3e2e6",
+        "inverse-primary": "#c5c5d7",
+        "on-surface": "#1a1c1e",
+        "secondary-container": "#e6deff",
+        "on-secondary-fixed-variant": "#483795",
+        "secondary-fixed": "#e6deff",
+        "tertiary": "#000f08",
+        "surface-container-lowest": "#ffffff",
+        "on-error": "#ffffff",
+        "background": "#faf9fd",
+        "error": "#ba1a1a",
+        "on-background": "#1a1c1e",
+        "tertiary-fixed-dim": "#8cd6b3",
+        "surface-bright": "#faf9fd",
+        "outline-variant": "#c7c5cc",
+        "on-tertiary-fixed": "#002115",
+        "on-secondary-container": "#3c2a89",
+        "surface-tint": "#5c5d6d",
+        "on-surface-variant": "#46464c",
+        "tertiary-container": "#00281a",
+        "inverse-surface": "#2f3033",
+        "surface-container-high": "#e8e8ec",
+        "surface-variant": "#e3e2e6",
+        "outline": "#77767c",
+        "secondary": "#6050af",
+        "primary-fixed": "#e1e1f3",
+        "on-primary-fixed-variant": "#444654",
+        "on-tertiary": "#ffffff",
+        "tertiary-fixed": "#a7f2ce",
+        "primary-container": "#1f212e",
+        "surface-container-low": "#f4f3f7",
+        "primary-fixed-dim": "#c5c5d7",
+        "surface-container": "#eeedf1",
+        "secondary-fixed-dim": "#c9beff",
+        "on-primary-container": "#878898",
+        "surface": "#faf9fd",
+        "on-tertiary-fixed-variant": "#005139",
+        "primary": "#080a17",
+        "error-container": "#ffdad6",
+        "surface-dim": "#dad9dd",
+        "on-secondary": "#ffffff",
+        "on-error-container": "#93000a",
+        "inverse-on-surface": "#f1f0f4",
+        "on-primary": "#ffffff",
+        "on-primary-fixed": "#191b28",
+        "on-tertiary-container": "#4e9778"
+      },
+      "borderRadius": {
+        "DEFAULT": "1rem",
+        "lg": "2rem",
+        "xl": "3rem",
+        "full": "9999px"
+      },
+      "spacing": {
+        "space-xs": "0.25rem",
+        "space-sm": "0.5rem",
+        "margin": "1.25rem",
+        "margin-mobile": "1.25rem",
+        "space-md": "1rem",
+        "space-lg": "1.5rem",
+        "gutter": "1.5rem",
+        "gutter-mobile": "1rem",
+        "space-xl": "2.5rem"
+      },
+      "fontFamily": {
+        "headline-lg-mobile": ["Plus Jakarta Sans"],
+        "body-lg": ["Plus Jakarta Sans"],
+        "body-sm": ["Plus Jakarta Sans"],
+        "label-lg": ["Plus Jakarta Sans"],
+        "headline-lg": ["Plus Jakarta Sans"],
+        "headline-sm": ["Plus Jakarta Sans"],
+        "label-md": ["Plus Jakarta Sans"],
+        "headline-md": ["Plus Jakarta Sans"],
+        "label-sm": ["Plus Jakarta Sans"],
+        "display": ["Plus Jakarta Sans"],
+        "body-md": ["Plus Jakarta Sans"]
+      },
+      "fontSize": {
+        "headline-lg-mobile": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+        "body-lg": ["18px", { "lineHeight": "28px", "fontWeight": "400" }],
+        "body-sm": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+        "label-lg": ["15px", { "lineHeight": "20px", "fontWeight": "600" }],
+        "headline-lg": ["40px", { "lineHeight": "48px", "letterSpacing": "-0.015em", "fontWeight": "700" }],
+        "headline-sm": ["20px", { "lineHeight": "26px", "fontWeight": "600" }],
+        "label-md": ["14px", { "lineHeight": "20px", "letterSpacing": "0.01em", "fontWeight": "600" }],
+        "headline-md": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+        "label-sm": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "600" }],
+        "display": ["56px", { "lineHeight": "68px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+        "body-md": ["15px", { "lineHeight": "24px", "fontWeight": "400" }]
+      }
+    }
+  }
+};</script><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head><body class="bg-surface text-on-surface font-body-md text-body-md flex flex-col min-h-screen"><header class="fixed top-0 w-full z-50 bg-surface/85 backdrop-blur-xl pt-safe border-b border-surface-container"><div class="h-16 px-margin flex items-center justify-between"><div class="flex items-center gap-space-sm"><button aria-label="Go back" class="w-10 h-10 -ml-2 rounded-full flex items-center justify-center text-on-surface hover:bg-surface-container active:scale-95 transition-all" onclick="history.back()" type="button"><span class="material-symbols-outlined text-[24px]">arrow_back</span></button><h1 class="font-headline-sm text-headline-sm text-on-surface font-semibold">Record Grievance</h1></div><div class="flex items-center gap-space-sm"><button aria-label="Privacy guaranteed" class="w-10 h-10 rounded-full flex items-center justify-center text-secondary hover:bg-surface-container transition-colors" type="button"><span class="material-symbols-outlined text-[20px]">verified_user</span></button><div class="w-8 h-8 rounded-full bg-secondary text-on-secondary flex items-center justify-center shadow-sm"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div></div></div></header><main class="flex-1 flex flex-col relative w-full pt-16 pb-safe bg-surface min-h-screen"><div class="flex flex-col w-full pb-10">
+<!-- Case Briefing Hero Card -->
+<section class="px-margin-mobile pt-space-md">
+<div class="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm">
+<div class="flex items-center justify-between gap-space-xs mb-space-sm">
+<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-container/30 text-on-secondary-container font-label-sm text-label-sm font-semibold tracking-wide">
+<span class="w-2 h-2 rounded-full bg-secondary animate-pulse"></span>
+          In Ombudsman Review
+        </span>
+<span class="font-label-sm text-label-sm text-on-surface-variant font-medium">Case #SW-90218</span>
+</div>
+<div class="flex items-baseline justify-between mt-space-xs">
+<div>
+<h2 class="font-headline-sm text-headline-sm text-on-surface font-bold tracking-tight">₹350 Shortfall</h2>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">Surge Incentive Discrepancy</p>
+</div>
+<div class="text-right">
+<span class="inline-block px-2.5 py-1 rounded-lg bg-surface-container-low text-on-surface font-label-sm text-label-sm font-semibold">
+            Swiggy Delivery
+          </span>
+<p class="font-label-sm text-label-sm text-outline mt-1">Cycle 10–16 Nov 2026</p>
+</div>
+</div>
+<!-- Quick Trust Sentinel -->
+<div class="mt-space-md pt-space-sm flex items-center justify-between bg-surface-container-low/70 rounded-lg px-space-md py-space-sm">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[18px] text-on-tertiary-container" style="font-variation-settings: 'FILL' 1;">verified</span>
+<span class="font-label-sm text-label-sm text-on-surface font-medium">Evidence Corroborated</span>
+</div>
+<span class="font-label-sm text-label-sm text-on-tertiary-container font-semibold">65% High Strength</span>
+</div>
+</div>
+</section>
+<!-- Settlement Conciliation Offer Banner -->
+<section class="px-margin-mobile mt-space-md">
+<div class="bg-gradient-to-br from-surface-container-lowest to-surface-container-low rounded-xl p-space-lg shadow-sm">
+<div class="flex items-center justify-between mb-space-sm">
+<div class="flex items-center gap-2">
+<div class="w-8 h-8 rounded-full bg-secondary/15 flex items-center justify-center text-secondary">
+<span class="material-symbols-outlined text-[18px]">handshake</span>
+</div>
+<div>
+<h3 class="font-title-md text-title-md text-on-surface font-bold">Conciliation Proposed</h3>
+<p class="font-label-sm text-label-sm text-outline">Platform Concession Offer</p>
+</div>
+</div>
+<span class="px-2.5 py-1 rounded-full bg-tertiary-fixed text-on-tertiary-fixed font-label-sm text-label-sm font-bold">
+          ₹250 Credit
+        </span>
+</div>
+<!-- Calculation Breakdown Pill -->
+<div class="bg-surface-container-lowest rounded-lg p-space-md my-space-sm flex items-center justify-between text-center">
+<div class="flex-1">
+<p class="font-label-sm text-label-sm text-outline">Claimed</p>
+<p class="font-title-md text-title-md text-on-surface font-semibold">₹350</p>
+</div>
+<div class="text-outline-variant font-title-lg text-title-lg">−</div>
+<div class="flex-1">
+<p class="font-label-sm text-label-sm text-secondary font-medium">Offer</p>
+<p class="font-title-md text-title-md text-secondary font-bold">₹250</p>
+</div>
+<div class="text-outline-variant font-title-lg text-title-lg">=</div>
+<div class="flex-1">
+<p class="font-label-sm text-label-sm text-error">Delta Loss</p>
+<p class="font-title-md text-title-md text-error font-semibold">₹100</p>
+</div>
+</div>
+<!-- Worker Support Note -->
+<div class="flex items-start gap-2.5 my-space-sm px-1">
+<span class="material-symbols-outlined text-[18px] text-secondary mt-0.5" style="font-variation-settings: 'FILL' 1;">support_agent</span>
+<p class="font-body-sm text-body-sm text-on-surface-variant leading-snug">
+          Union advocate <span class="font-semibold text-on-surface">Sh. Anil Kumar</span> recommends reviewing uncredited peak rain bonuses before settling.
+        </p>
+</div>
+<!-- Settlement Dual Action Buttons -->
+<div class="flex flex-col gap-2 mt-space-md">
+<button class="w-full py-3 px-4 rounded-full bg-primary-container text-on-primary font-label-md text-label-md font-semibold tracking-wide shadow-sm hover:opacity-95 active:scale-[0.99] transition-all flex items-center justify-center gap-2" type="button">
+<span>Accept Settlement (₹250)</span>
+<span class="material-symbols-outlined text-[18px]">check_circle</span>
+</button>
+<button class="w-full py-3 px-4 rounded-full bg-secondary-fixed text-on-secondary-fixed-variant font-label-md text-label-md font-semibold hover:bg-secondary-fixed/80 active:scale-[0.99] transition-all flex items-center justify-center gap-2" type="button">
+<span class="material-symbols-outlined text-[18px]">gavel</span>
+<span>Escalate with Union Advocate</span>
+</button>
+</div>
+</div>
+</section>
+<!-- Key Parameters & Evidence Strip -->
+<section class="px-margin-mobile mt-space-md">
+<div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm">
+<div class="grid grid-cols-2 gap-space-sm">
+<div class="bg-surface-container-low/60 rounded-lg p-space-sm">
+<p class="font-label-sm text-label-sm text-on-surface-variant">Bank Payout</p>
+<p class="font-title-md text-title-md text-on-surface font-bold mt-0.5">₹850</p>
+<p class="font-label-sm text-label-sm text-outline">Expected: ₹1,200</p>
+</div>
+<div class="bg-surface-container-low/60 rounded-lg p-space-sm">
+<p class="font-label-sm text-label-sm text-on-surface-variant">Active Hours</p>
+<p class="font-title-md text-title-md text-on-surface font-bold mt-0.5">48.2 hrs</p>
+<p class="font-label-sm text-label-sm text-outline">Verified Shift Logs</p>
+</div>
+</div>
+<button class="w-full mt-space-sm py-2.5 px-space-md rounded-lg bg-surface-container-low flex items-center justify-between text-on-surface hover:bg-surface-container transition-colors group" type="button">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[20px] text-secondary">folder_special</span>
+<span class="font-label-md text-label-md font-semibold">Evidence Wallet (3 items attached)</span>
+</div>
+<span class="material-symbols-outlined text-[18px] text-on-surface-variant group-hover:translate-x-1 transition-transform">arrow_forward</span>
+</button>
+</div>
+</section>
+<!-- Narrative Audit Timeline -->
+<section class="px-margin-mobile mt-space-lg">
+<div class="flex items-center justify-between mb-space-md px-1">
+<div>
+<h3 class="font-headline-sm text-headline-sm text-on-surface font-bold">Dispute Docket Audit</h3>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Tamper-proof verifiable logs</p>
+</div>
+<span class="px-2.5 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed font-label-sm text-label-sm font-semibold">
+        Stage 4 of 4
+      </span>
+</div>
+<!-- Timeline List with Connected Vertical Stem -->
+<div class="relative pl-6 space-y-space-lg">
+<!-- Continuous Background Track Line -->
+<div class="absolute left-2.5 top-3 bottom-3 w-0.5 bg-surface-container-high -translate-x-1/2"></div>
+<!-- STAGE 4 (CURRENT ACTIVE) -->
+<div class="relative group">
+<!-- Node Indicator -->
+<div class="absolute -left-6 top-0 w-5 h-5 rounded-full bg-surface-container-lowest flex items-center justify-center -translate-x-1/2">
+<span class="w-3.5 h-3.5 rounded-full bg-secondary ring-4 ring-secondary-fixed"></span>
+</div>
+<div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm">
+<div class="flex items-center justify-between gap-2">
+<span class="font-label-sm text-label-sm font-bold text-secondary tracking-wide uppercase">Stage 4 • Active Notice</span>
+<span class="font-label-sm text-label-sm text-outline">18 Nov, 10:15 AM</span>
+</div>
+<h4 class="font-title-md text-title-md text-on-surface font-bold mt-1">Formal Notice Dispatched to Swiggy Ombud</h4>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-1.5 leading-relaxed">
+            Docket <span class="font-semibold text-on-surface">#SW-90218-DOC</span> submitted through gig worker statutory dispute portal with full hash audit.
+          </p>
+<div class="mt-space-sm pt-space-xs flex items-center justify-between text-outline">
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px] text-secondary">schedule</span>
+<span class="font-label-sm text-label-sm">SLA Reply Deadline: 20 Nov, 6:00 PM</span>
+</div>
+<span class="font-label-sm text-label-sm font-semibold text-secondary">Sent</span>
+</div>
+</div>
+</div>
+<!-- STAGE 3 (COMPLETED) -->
+<div class="relative">
+<div class="absolute -left-6 top-0 w-5 h-5 rounded-full bg-surface-container-lowest flex items-center justify-center -translate-x-1/2">
+<span class="w-4 h-4 rounded-full bg-tertiary-fixed-dim text-on-tertiary-fixed flex items-center justify-center">
+<span class="material-symbols-outlined text-[12px] font-bold">check</span>
+</span>
+</div>
+<div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm">
+<div class="flex items-center justify-between gap-2">
+<span class="font-label-sm text-label-sm font-semibold text-on-tertiary-container">Stage 3 • Verified</span>
+<span class="font-label-sm text-label-sm text-outline">17 Nov, 02:40 PM</span>
+</div>
+<h4 class="font-title-md text-title-md text-on-surface font-semibold mt-1">Evidence Corroboration &amp; OCR Match</h4>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-1.5 leading-relaxed">
+            Order timestamp 11:15 PM aligned with peak surge hours (+₹70/order policy). Matched HDFC payout SMS shortfall.
+          </p>
+<div class="mt-space-sm flex items-center gap-1.5 text-on-tertiary-container font-label-sm text-label-sm font-medium">
+<span class="material-symbols-outlined text-[16px]" style="font-variation-settings: 'FILL' 1;">task_alt</span>
+<span>2 Records auto-reconciled by AI validator</span>
+</div>
+</div>
+</div>
+<!-- STAGE 2 (COMPLETED) -->
+<div class="relative">
+<div class="absolute -left-6 top-0 w-5 h-5 rounded-full bg-surface-container-lowest flex items-center justify-center -translate-x-1/2">
+<span class="w-4 h-4 rounded-full bg-tertiary-fixed-dim text-on-tertiary-fixed flex items-center justify-center">
+<span class="material-symbols-outlined text-[12px] font-bold">check</span>
+</span>
+</div>
+<div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm">
+<div class="flex items-center justify-between gap-2">
+<span class="font-label-sm text-label-sm font-semibold text-on-tertiary-container">Stage 2 • Verified</span>
+<span class="font-label-sm text-label-sm text-outline">17 Nov, 09:30 AM</span>
+</div>
+<h4 class="font-title-md text-title-md text-on-surface font-semibold mt-1">Voice Deposition Transcribed</h4>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-1.5 leading-relaxed">
+            North Delhi Hindi dialect transcript confirmed. Claim parameters parsed: 5 peak-hour orders denied full multiplier.
+          </p>
+<div class="mt-space-sm inline-flex items-center gap-2 bg-surface-container-low px-2.5 py-1 rounded-full">
+<span class="material-symbols-outlined text-[16px] text-secondary">mic</span>
+<span class="font-label-sm text-label-sm text-on-surface">Audio confidence 98.4%</span>
+</div>
+</div>
+</div>
+<!-- STAGE 1 (COMPLETED) -->
+<div class="relative">
+<div class="absolute -left-6 top-0 w-5 h-5 rounded-full bg-surface-container-lowest flex items-center justify-center -translate-x-1/2">
+<span class="w-4 h-4 rounded-full bg-tertiary-fixed-dim text-on-tertiary-fixed flex items-center justify-center">
+<span class="material-symbols-outlined text-[12px] font-bold">check</span>
+</span>
+</div>
+<div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm">
+<div class="flex items-center justify-between gap-2">
+<span class="font-label-sm text-label-sm font-semibold text-on-tertiary-container">Stage 1 • Intake</span>
+<span class="font-label-sm text-label-sm text-outline">17 Nov, 08:45 AM</span>
+</div>
+<h4 class="font-title-md text-title-md text-on-surface font-semibold mt-1">Grievance Recorded &amp; Hashed</h4>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-1.5 leading-relaxed">
+            Worker self-reported discrepancy via quick voice recording. Encrypted payload lodged in Worker Case Wallet.
+          </p>
+</div>
+</div>
+</div>
+</section>
+<!-- Dossier Action Dock -->
+<section class="px-margin-mobile mt-space-xl">
+<div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm space-y-space-sm">
+<button class="w-full py-3.5 px-4 rounded-full bg-primary-container text-on-primary font-label-md text-label-md font-bold tracking-wide shadow-sm hover:opacity-95 active:scale-[0.99] transition-all flex items-center justify-center gap-2" type="button">
+<span class="material-symbols-outlined text-[20px]">download</span>
+<span>Download Case Dossier (PDF)</span>
+</button>
+<button class="w-full py-3 px-4 rounded-full bg-surface-container text-on-surface font-label-md text-label-md font-semibold hover:bg-surface-container-high active:scale-[0.99] transition-all flex items-center justify-center gap-2" type="button">
+<span class="material-symbols-outlined text-[20px] text-secondary">mic_external_on</span>
+<span>Add Additional Audio or Proof</span>
+</button>
+<!-- Reassurance Footer -->
+<div class="pt-space-sm flex items-center justify-center gap-2 text-center text-outline">
+<span class="material-symbols-outlined text-[16px]">lock</span>
+<p class="font-label-sm text-label-sm leading-tight">
+          Encrypted &amp; legally formatted under Platform Worker Protection Standards.
+        </p>
+</div>
+</div>
+</section>
+</div></main></body></html>

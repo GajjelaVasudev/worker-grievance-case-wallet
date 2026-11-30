@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/><meta content="mobile_stack" name="shell-type"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{width:100%;margin:0;padding:0;min-height:100%;}body{overscroll-behavior-y:none;-webkit-tap-highlight-color:transparent;}.pb-safe{padding-bottom:env(safe-area-inset-bottom,0px);}.pt-safe{padding-top:env(safe-area-inset-top,0px);}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script><script id="tailwind-config">tailwind.config = {
+  darkMode: "class",
+  theme: {
+    extend: {
+      "colors": {
+        "on-secondary-fixed": "#1b0062",
+        "surface-container-highest": "#e3e2e6",
+        "inverse-primary": "#c5c5d7",
+        "on-surface": "#1a1c1e",
+        "secondary-container": "#e6deff",
+        "on-secondary-fixed-variant": "#483795",
+        "secondary-fixed": "#e6deff",
+        "tertiary": "#000f08",
+        "surface-container-lowest": "#ffffff",
+        "on-error": "#ffffff",
+        "background": "#faf9fd",
+        "error": "#ba1a1a",
+        "on-background": "#1a1c1e",
+        "tertiary-fixed-dim": "#8cd6b3",
+        "surface-bright": "#faf9fd",
+        "outline-variant": "#c7c5cc",
+        "on-tertiary-fixed": "#002115",
+        "on-secondary-container": "#3c2a89",
+        "surface-tint": "#5c5d6d",
+        "on-surface-variant": "#46464c",
+        "tertiary-container": "#00281a",
+        "inverse-surface": "#2f3033",
+        "surface-container-high": "#e8e8ec",
+        "surface-variant": "#e3e2e6",
+        "outline": "#77767c",
+        "secondary": "#6050af",
+        "primary-fixed": "#e1e1f3",
+        "on-primary-fixed-variant": "#444654",
+        "on-tertiary": "#ffffff",
+        "tertiary-fixed": "#a7f2ce",
+        "primary-container": "#1f212e",
+        "surface-container-low": "#f4f3f7",
+        "primary-fixed-dim": "#c5c5d7",
+        "surface-container": "#eeedf1",
+        "secondary-fixed-dim": "#c9beff",
+        "on-primary-container": "#878898",
+        "surface": "#faf9fd",
+        "on-tertiary-fixed-variant": "#005139",
+        "primary": "#080a17",
+        "error-container": "#ffdad6",
+        "surface-dim": "#dad9dd",
+        "on-secondary": "#ffffff",
+        "on-error-container": "#93000a",
+        "inverse-on-surface": "#f1f0f4",
+        "on-primary": "#ffffff",
+        "on-primary-fixed": "#191b28",
+        "on-tertiary-container": "#4e9778"
+      },
+      "borderRadius": {
+        "DEFAULT": "1rem",
+        "lg": "2rem",
+        "xl": "3rem",
+        "full": "9999px"
+      },
+      "spacing": {
+        "space-xs": "0.25rem",
+        "space-sm": "0.5rem",
+        "margin": "1.25rem",
+        "margin-mobile": "1.25rem",
+        "space-md": "1rem",
+        "space-lg": "1.5rem",
+        "gutter": "1.5rem",
+        "gutter-mobile": "1rem",
+        "space-xl": "2.5rem"
+      },
+      "fontFamily": {
+        "headline-lg-mobile": ["Plus Jakarta Sans"],
+        "body-lg": ["Plus Jakarta Sans"],
+        "body-sm": ["Plus Jakarta Sans"],
+        "label-lg": ["Plus Jakarta Sans"],
+        "headline-lg": ["Plus Jakarta Sans"],
+        "headline-sm": ["Plus Jakarta Sans"],
+        "label-md": ["Plus Jakarta Sans"],
+        "headline-md": ["Plus Jakarta Sans"],
+        "label-sm": ["Plus Jakarta Sans"],
+        "display": ["Plus Jakarta Sans"],
+        "body-md": ["Plus Jakarta Sans"]
+      },
+      "fontSize": {
+        "headline-lg-mobile": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+        "body-lg": ["18px", { "lineHeight": "28px", "fontWeight": "400" }],
+        "body-sm": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+        "label-lg": ["15px", { "lineHeight": "20px", "fontWeight": "600" }],
+        "headline-lg": ["40px", { "lineHeight": "48px", "letterSpacing": "-0.015em", "fontWeight": "700" }],
+        "headline-sm": ["20px", { "lineHeight": "26px", "fontWeight": "600" }],
+        "label-md": ["14px", { "lineHeight": "20px", "letterSpacing": "0.01em", "fontWeight": "600" }],
+        "headline-md": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+        "label-sm": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "600" }],
+        "display": ["56px", { "lineHeight": "68px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+        "body-md": ["15px", { "lineHeight": "24px", "fontWeight": "400" }]
+      }
+    }
+  }
+};</script><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head><body class="bg-surface text-on-surface font-body-md text-body-md flex flex-col min-h-screen"><header class="fixed top-0 w-full z-50 bg-surface/85 backdrop-blur-xl pt-safe border-b border-surface-container"><div class="h-16 px-margin flex items-center justify-between"><div class="flex items-center gap-space-sm"><button aria-label="Go back" class="w-10 h-10 -ml-2 rounded-full flex items-center justify-center text-on-surface hover:bg-surface-container active:scale-95 transition-all" onclick="history.back()" type="button"><span class="material-symbols-outlined text-[24px]">arrow_back</span></button><h1 class="font-headline-sm text-headline-sm text-on-surface font-semibold">Record Grievance</h1></div><div class="flex items-center gap-space-sm"><button aria-label="Privacy guaranteed" class="w-10 h-10 rounded-full flex items-center justify-center text-secondary hover:bg-surface-container transition-colors" type="button"><span class="material-symbols-outlined text-[20px]">verified_user</span></button><div class="w-8 h-8 rounded-full bg-secondary text-on-secondary flex items-center justify-center shadow-sm"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div></div></div></header><main class="flex-1 flex flex-col relative w-full pt-16 pb-safe bg-surface min-h-screen"><div class="flex flex-col w-full pb-10">
+<!-- Case Context & Title Section -->
+<div class="px-margin pt-space-md pb-space-sm flex flex-col gap-space-xs">
+<div class="flex items-center gap-space-xs flex-wrap">
+<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-fixed text-on-secondary-fixed font-label-sm text-label-sm">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+        Case #SW-90218
+      </span>
+<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm">
+<span class="material-symbols-outlined text-[14px]">two_wheeler</span>
+        Swiggy Delivery
+      </span>
+<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-error-container text-on-error-container font-label-sm text-label-sm font-semibold">
+        ₹350 Shortfall
+      </span>
+</div>
+<div class="mt-space-xs">
+<h2 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface tracking-tight">Supporting Evidence</h2>
+<p class="text-secondary font-label-md text-label-md mt-0.5">सबूत और दस्तावेज़</p>
+</div>
+<p class="font-body-md text-body-md text-on-surface-variant mt-1">
+      Clear evidence accelerates dispute resolution with the platform ombudsman. 2 of 3 essential items are attached.
+    </p>
+</div>
+<!-- Evidence Readiness Card -->
+<div class="px-margin mt-space-sm">
+<div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm relative overflow-hidden">
+<div class="flex items-start justify-between gap-space-sm">
+<div class="flex items-center gap-space-sm">
+<div class="w-12 h-12 rounded-full bg-secondary-fixed flex items-center justify-center text-on-secondary-fixed">
+<span class="material-symbols-outlined text-[24px]">verified</span>
+</div>
+<div>
+<div class="flex items-baseline gap-1.5">
+<span class="font-title-lg text-title-lg text-on-surface">Evidence Strength</span>
+<span class="font-headline-sm text-headline-sm text-secondary font-bold">65%</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">2 of 3 pieces verified</p>
+</div>
+</div>
+<span class="inline-flex items-center px-2.5 py-1 rounded-full bg-tertiary-fixed text-on-tertiary-fixed font-label-sm text-label-sm font-medium">
+          Good Progress
+        </span>
+</div>
+<!-- Segmented Bar -->
+<div class="mt-space-md w-full bg-surface-container rounded-full h-2.5 overflow-hidden flex">
+<div class="bg-secondary h-full rounded-full transition-all duration-700" style="width: 65%;"></div>
+</div>
+<!-- Context Note -->
+<div class="mt-space-md p-space-sm rounded-lg bg-surface-container-low flex items-start gap-space-xs">
+<span class="material-symbols-outlined text-secondary text-[18px] mt-0.5 shrink-0">info</span>
+<p class="font-body-sm text-body-sm text-on-surface-variant leading-snug">
+          Adding your weekly payout statement will unlock <strong class="text-on-surface font-semibold">formal union ombudsman review</strong>.
+        </p>
+</div>
+</div>
+</div>
+<!-- Evidence Checklist -->
+<div class="px-margin mt-space-md flex flex-col gap-space-sm">
+<div class="flex items-center justify-between px-space-xs">
+<span class="font-title-md text-title-md text-on-surface">Evidence Checklist</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Cycle: 10–16 Nov 2026</span>
+</div>
+<!-- Item 1: Verified Bank SMS / Statement -->
+<div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm transition-all hover:shadow-md">
+<div class="flex items-start justify-between gap-space-sm">
+<div class="flex items-start gap-space-sm min-w-0">
+<div class="w-11 h-11 rounded-full bg-tertiary-fixed text-on-tertiary-fixed flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[22px]">account_balance</span>
+</div>
+<div class="min-w-0">
+<div class="flex items-center gap-space-xs flex-wrap">
+<h3 class="font-title-md text-title-md text-on-surface truncate">Bank Credit SMS / Proof</h3>
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed-variant font-label-sm text-label-sm font-semibold">
+<span class="material-symbols-outlined text-[13px]" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+                Verified
+              </span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">
+              HDFC Bank credit ₹850 recorded
+            </p>
+<p class="font-label-sm text-label-sm text-on-surface-variant mt-1 opacity-75">
+              17 Nov, 08:30 AM • Auto-matched
+            </p>
+</div>
+</div>
+<button aria-label="View bank document" class="w-9 h-9 rounded-full bg-surface-container flex items-center justify-center text-on-surface hover:bg-secondary-fixed hover:text-on-secondary-fixed transition-colors shrink-0">
+<span class="material-symbols-outlined text-[18px]">visibility</span>
+</button>
+</div>
+<!-- Thumbnail Preview Strip -->
+<div class="mt-space-sm pt-space-xs flex items-center gap-space-xs">
+<div class="w-14 h-14 rounded-lg bg-surface-container overflow-hidden shrink-0">
+<img class="w-full h-full object-cover" data-alt="Screenshot snippet of an Indian bank deposit SMS stating Rupees 850 credited to worker account from Swiggy Bundl Technologies, high contrast clean text against light background." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAMZn0aYXuKWnAQt_L_-SHdDdquUZsadwbR44Rj9SqGtZLwEhjSM08Lq9rdoMxcZR5qX-1I0o_ZDX3UjW94-5m6EPihAtVZPzZUZXBe0gLr-hYRYjrUcHdLAdfI3-J_KAo9zOKl02kmvXyOieAEze0zvYkeMTVp856HXCHIPENykG3w5EE6g_3gsI3mEquFxLNlafr2XRS54uVEcw5CLUafiHlHIlKmNuioKPAp8oc"/>
+</div>
+<div class="flex-1 bg-surface-container-low rounded-lg p-2 min-w-0">
+<p class="font-label-sm text-label-sm text-on-surface truncate">SMS Ref: UPI/6321908/SWG</p>
+<p class="font-body-sm text-body-sm text-on-surface-variant text-[11px] truncate">Shortfall vs Target: ₹350 discrepancy</p>
+</div>
+</div>
+</div>
+<!-- Item 2: Attached & OCR Parsed -->
+<div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm transition-all hover:shadow-md">
+<div class="flex items-start justify-between gap-space-sm">
+<div class="flex items-start gap-space-sm min-w-0">
+<div class="w-11 h-11 rounded-full bg-secondary-fixed text-on-secondary-fixed flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[22px]">receipt_long</span>
+</div>
+<div class="min-w-0">
+<div class="flex items-center gap-space-xs flex-wrap">
+<h3 class="font-title-md text-title-md text-on-surface truncate">Order Summary Log</h3>
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary-fixed-dim text-on-secondary-fixed-variant font-label-sm text-label-sm font-semibold">
+<span class="material-symbols-outlined text-[13px]">document_scanner</span>
+                OCR Analyzed
+              </span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">
+              Order #SW-90218 completed 11:15 PM
+            </p>
+<p class="font-label-sm text-label-sm text-on-surface-variant mt-1 opacity-75">
+              16 Nov 2026 • 24 km trip logged
+            </p>
+</div>
+</div>
+<button aria-label="View order log" class="w-9 h-9 rounded-full bg-surface-container flex items-center justify-center text-on-surface hover:bg-secondary-fixed hover:text-on-secondary-fixed transition-colors shrink-0">
+<span class="material-symbols-outlined text-[18px]">table_rows</span>
+</button>
+</div>
+<!-- OCR Details snippet -->
+<div class="mt-space-sm pt-space-xs flex items-center justify-between bg-surface-container-low p-2.5 rounded-lg">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[16px] text-secondary">verified</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Surge Incentive: <strong class="text-on-surface">₹350 pending</strong></span>
+</div>
+<span class="font-label-sm text-label-sm text-secondary font-medium">98% match</span>
+</div>
+</div>
+<!-- Item 3: Missing / Required to Resolve -->
+<div class="bg-surface-container-lowest rounded-xl p-space-md shadow-sm relative overflow-hidden">
+<!-- Ambient indicator ribbon -->
+<div class="flex items-start justify-between gap-space-sm">
+<div class="flex items-start gap-space-sm min-w-0">
+<div class="w-11 h-11 rounded-full bg-secondary-container text-on-secondary-container flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[22px]">add_photo_alternate</span>
+</div>
+<div class="min-w-0">
+<div class="flex items-center gap-space-xs flex-wrap">
+<h3 class="font-title-md text-title-md text-on-surface truncate">Swiggy Payout Screen</h3>
+<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-error text-on-error font-label-sm text-label-sm font-semibold">
+                Required
+              </span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-1">
+              Screenshot of the Earnings tab showing ₹1,200 expected total earnings breakdown.
+            </p>
+</div>
+</div>
+</div>
+<!-- Quick Action inside missing card -->
+<div class="mt-space-md flex flex-col gap-space-xs">
+<button class="w-full py-2.5 px-space-md rounded-full bg-secondary text-on-secondary font-label-md text-label-md flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-transform">
+<span class="material-symbols-outlined text-[18px]">photo_camera</span>
+<span>Capture Screen Now</span>
+</button>
+<p class="font-label-sm text-label-sm text-center text-on-surface-variant mt-1">
+          Or upload screenshot saved from WhatsApp
+        </p>
+</div>
+</div>
+</div>
+<!-- Reassurance Info Banner -->
+<div class="px-margin mt-space-md">
+<div class="bg-surface-container-low rounded-xl p-space-md flex items-start gap-space-sm">
+<div class="w-8 h-8 rounded-full bg-surface-container-highest flex items-center justify-center shrink-0 text-secondary">
+<span class="material-symbols-outlined text-[18px]">shield_person</span>
+</div>
+<div>
+<h4 class="font-title-sm text-title-md text-on-surface">Auto-Matching Active</h4>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">
+          Our team automatically reconciles gig platform logs. You only need to upload what you have saved—no complex paperwork required.
+        </p>
+</div>
+</div>
+</div>
+<!-- Primary Bottom Action Section -->
+<div class="px-margin mt-space-lg flex flex-col gap-space-sm">
+<!-- Big Tactile Pill Button -->
+<button class="w-full py-3.5 px-space-lg rounded-full bg-primary-container text-on-primary font-label-lg text-label-lg flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition-all">
+<span class="material-symbols-outlined text-[20px]">upload_file</span>
+<span>Upload Payout Screenshot</span>
+</button>
+<!-- Secondary Tinted Pill -->
+<button class="w-full py-3 px-space-lg rounded-full bg-secondary-fixed text-on-secondary-fixed font-label-md text-label-md flex items-center justify-center gap-2 active:scale-[0.98] transition-all">
+<span class="material-symbols-outlined text-[18px]">chat</span>
+<span>Browse from WhatsApp / Files</span>
+</button>
+<!-- Privacy Reassurance Footer -->
+<div class="mt-space-xs flex items-center justify-center gap-1.5 text-center">
+<span class="material-symbols-outlined text-secondary text-[16px]">lock</span>
+<p class="font-label-sm text-label-sm text-on-surface-variant">
+        Encrypted &amp; secure. Never shared with your platform manager without your consent.
+      </p>
+</div>
+</div>
+</div></main></body></html>
