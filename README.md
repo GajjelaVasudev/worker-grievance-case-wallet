@@ -23,6 +23,43 @@ When a worker's payout or weekly incentive falls short, the dispute rarely fails
 
 ---
 
+# Why We Built AwaazSetu: Research and Real-World Problem Validation
+
+> **Research Integrity Notice:** The external empirical studies, workforce estimates, and projections cited below were published by the **International Labour Organization (ILO)**, the **Institute for Human Development (IHD)**, and **NITI Aayog**. Our team did **not** conduct these studies; none of these institutions endorse AwaazSetu / Worker Grievance Case Wallet; and we do **not** claim that this prototype has resolved the structural labour and platform governance challenges they document.
+
+### 1. ILO (2026) — Grievance-Handling & Dispute Resolution Barriers for Platform Workers in India
+- **Source *(qualitative & institutional empirical study)*:** [*Building an understanding of access to grievance-handling and labour dispute resolution mechanisms for platform workers in India*](https://doi.org/10.54394/00035694) — International Labour Organization (ILO), October 2026 (`DOI: 10.54394/00035694`, Web PDF ISBN: `978-92-2-044025-4`).
+- **Scope & Key Findings:** Examining ride-hailing, delivery, and home-based platform work across six Indian cities (**Ahmedabad, Bengaluru, Delhi, Hyderabad, Mumbai, and Thiruvananthapuram**), the report documents structural obstacles platform workers face when contesting disputes:
+  - **Payment and incentive disputes:** Frequent grievances stem from opaque payout changes, delayed disbursements, commission adjustments, unexplained deductions, and unpaid or clawed-back incentives.
+  - **Impersonal internal app support:** Platform-controlled chat bots, ticketing workflows, and call centers frequently leave workers at automated dead ends without clear resolution authority.
+  - **Power asymmetry & fear of retaliation:** Because internal redress sits inside platform-managed apps, workers report fear of reduced task allocation or account suspension/deactivation when raising disputes.
+  - **Weak external redress alignment:** Traditional labour dispute frameworks built around standard employment contracts struggle to address algorithmic management, sudden deactivations without due process, and fragmented evidentiary trails.
+
+### 2. NITI Aayog (2022) — Historical Workforce Estimates vs. Future Projections
+- **Source *(national policy estimates & projections)*:** [*India's Booming Gig and Platform Economy: Perspectives and Recommendations on the Future of Work*](https://www.niti.gov.in/sites/default/files/2022-06/25th%20June_Final%20_%20Report_27062022.pdf) ([Policy Brief PDF](https://www.niti.gov.in/sites/default/files/2023-06/Policy_Brief_India%27s_Booming_.Gig_and_Platform_Economy_27062022.pdf)) — NITI Aayog, June 2022.
+- **Historical Estimates (2020–21):** NITI Aayog estimated **7.7 million (77 lakh)** workers engaged in India's gig and platform economy in 2020–21 (~1.5% of the total workforce / ~2.6% of the non-agricultural workforce), distributed across medium-skilled (~47%), low-skilled (~31%), and high-skilled (~22%) roles.
+- **Future Projections (2029–30):** The report projects the gig workforce to expand to **23.5 million (2.35 crore)** workers by 2029–30 (~4.1% of total livelihoods / ~6.7% of the non-agricultural workforce), recommending extended social security under the *Code on Social Security, 2020*, improved worker enumeration, and stronger safety nets.
+
+### 3. ILO (2024) — Informality, Earnings Vulnerability & Institutional Gaps in India
+- **Source A *(labour market analysis)*:** [*India Employment Report 2024: Youth employment, education and skills*](https://www.ilo.org/publications/india-employment-report-2024-youth-employment-education-and-skills) — ILO & Institute for Human Development (IHD), March 2024 (`ISBN: 978-92-2-040583-3`). Highlights that expanding gig and platform work in India largely operates as a modern extension of **informal work**, lacking formal contracts or social protection within an economy where roughly **82%** of workers are in the informal sector and nearly **90%** remain informally employed, alongside stagnant earnings and significant digital-skill gaps among young workers.
+- **Source B *(institutional & employer-dialogue report)*:** *Expansion of the Gig and Platform Economy in India: Opportunities for Employer and Business Member Organizations* — ILO (ACTEMP, with AIOE & EFI), April 2024 (available via [ILO Publications](https://www.ilo.org/publications)). Citing NITI Aayog's 7.7M-to-23.5M trajectory, the study underscores how rapidly scaling digital platforms outpace traditional employer-employee regulation, creating nascent governance gaps around income security and worker welfare.
+
+### 4. Research-to-Product Mapping
+
+| Documented Challenge (ILO & NITI Aayog Research) | Implemented Design Decision in Worker Grievance Case Wallet |
+| :--- | :--- |
+| **Wage, deduction & incentive disputes** (ILO 2026) | MVP focuses strictly on `payment_discrepancy` with multilingual voice capture (`saaras:v4`), verbatim `source_quote` extraction (`gemini-3.6-flash`), and deterministic number/platform grounding (`api/app/voice/grounding.py`). |
+| **Automated support dead ends & lost context** (ILO 2026) | Separates worker-editable transcripts from raw ASR output, prompts missing ticket/order details in plain language, and locks confirmed case snapshots alongside copyable summaries. |
+| **Evidence gaps during opaque reviews** (ILO 2026) | Organizes screenshots and PDFs into a categorized Evidence Wallet with magic-byte MIME checks and SHA-256 integrity hashes. |
+| **Fragmented & unclear external dispute channels** (ILO 2026; ILO 2024) | Curates a verified statutory route (**SAMADHAN** portal) while transparently flagging unverified platform channels as *"Route requires verification"* instead of guessing escalation links. |
+| **Informality & digital-literacy barriers across millions of workers** (NITI Aayog 2022; ILO/IHD 2024) | Mobile-first PWA with `codemix` voice reporting, opt-in 29-command voice navigation, per-field `SpeechRecognition` dictation, and zero-login / zero-API-key manual fallbacks. |
+| **Protracted post-filing uncertainty & retaliation risks** (ILO 2026) | Worker-owned append-only timeline recording external submissions, acknowledgements, replies, follow-ups, escalations, and 4 outcomes (`Resolved`, `Partially Resolved`, `Rejected`, `Unresolved`) outside platform apps. |
+
+### 5. Central Product Hypothesis
+**Workers need a persistent, worker-controlled grievance journey—spanning initial voice documentation, verifiable evidence preservation, honest routing, external submission logging, follow-up tracking, and outcome closure—rather than disconnected, one-shot complaint generators.** Built as an early-stage prototype informed by this hypothesis, AwaazSetu aims to keep case memory, evidence integrity, and escalation history in the worker's own hands regardless of how unresponsive an internal ticketing channel becomes.
+
+---
+
 ## 2. Complete MVP Features
 
 ### A. Voice-First Grievance Reporting & Sarvam Transcription
