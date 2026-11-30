@@ -47,6 +47,10 @@ import {
   resolveConflictIntoDetails,
   sanitizeProvenanceMap,
 } from "./voice/extractionHelpers";
+import {
+  applyMissingDetailValueToPayload,
+  parseOrderIdsInput,
+} from "./voice/fieldDictation";
 import { createMicCoordinator, type MicOwner } from "./voice/micCoordinator";
 import { normalizeSpeechCommand, type VoiceCommandDefinition } from "./voice/voiceCommands";
 import { deriveOnboardingScreenContext } from "./voice/voiceOnboarding";
@@ -128,6 +132,7 @@ function App() {
   const [editDiscrepancy, setEditDiscrepancy] = useState("");
   const [editCurrency, setEditCurrency] = useState("");
   const [editWorkCompleted, setEditWorkCompleted] = useState("");
+  const [editOrderIds, setEditOrderIds] = useState("");
   const [editSupportContact, setEditSupportContact] = useState("");
   const [editTicketId, setEditTicketId] = useState("");
   const [editSupportResponse, setEditSupportResponse] = useState("");
@@ -350,6 +355,7 @@ function App() {
     );
     setEditCurrency(active.currency ?? "");
     setEditWorkCompleted(active.work_completed_summary ?? "");
+    setEditOrderIds(active.affected_order_or_trip_ids?.join(", ") ?? "");
     setEditSupportContact(active.support_contact_summary ?? "");
     setEditTicketId(active.prior_ticket_id ?? "");
     setEditSupportResponse(active.support_response_summary ?? "");
@@ -379,7 +385,7 @@ function App() {
       discrepancy_amount_inr: toNullableNumber(editDiscrepancy),
       currency: editCurrency.trim() || null,
       work_completed_summary: editWorkCompleted.trim() || null,
-      affected_order_or_trip_ids: null,
+      affected_order_or_trip_ids: parseOrderIdsInput(editOrderIds),
       prior_ticket_id: editTicketId.trim() || null,
       support_contact_summary: editSupportContact.trim() || null,
       support_response_summary: editSupportResponse.trim() || null,
@@ -481,6 +487,52 @@ function App() {
       setStatusMessage(`Draft ${updated.case_code} saved with field provenance.`);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to update draft");
+    }
+  }
+
+  async function handleSaveMissingDetail(
+    fieldName: string,
+    rawInput: string
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (!selectedCase) {
+      return { ok: false, error: "No active case selected." };
+    }
+    if (selectedCase.status !== "draft") {
+      return {
+        ok: false,
+        error:
+          "This case is already confirmed locally. Enter an amendment reason below and use Amend Confirmed Case to change facts.",
+      };
+    }
+
+    const applied = applyMissingDetailValueToPayload({
+      details: buildEditedDetails(),
+      platform: editPlatform,
+      fieldName,
+      rawInput,
+      provenance: draftProvenance,
+    });
+    if (!applied.ok) {
+      return applied;
+    }
+
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const updated = await updateDraftCase(selectedCase.id, {
+        platform: applied.updatedPlatform,
+        jurisdiction_state: editJurisdiction.trim() || null,
+        summary_title: editTitle.trim() || null,
+        details: applied.updatedDetails,
+        field_provenance: sanitizeProvenanceMap(applied.updatedProvenance),
+      });
+      replaceCaseInList(updated);
+      setStatusMessage(`Saved missing case detail to draft ${updated.case_code}.`);
+      return { ok: true };
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to save case detail";
+      setError(msg);
+      return { ok: false, error: msg };
     }
   }
 
@@ -1587,6 +1639,9 @@ function App() {
                   setDismissedConflicts((prev) => ({ ...prev, [key]: true }))
                 }
                 onApplyConflict={handleApplyConflictResolution}
+                micCoordinator={micCoordinator}
+                activeMicOwner={activeMicOwner}
+                onSaveMissingDetail={handleSaveMissingDetail}
                 confirmNote={confirmNote}
                 setConfirmNote={setConfirmNote}
                 amendReason={amendReason}

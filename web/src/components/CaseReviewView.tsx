@@ -12,6 +12,7 @@ import {
   markFieldAsWorkerEdited,
   recordingOrderMap,
 } from "../voice/extractionHelpers";
+import type { MicCoordinator, MicOwner } from "../voice/micCoordinator";
 import { CheckCircleIcon, LockIcon, MicIcon, ShieldIcon, TrashIcon } from "./ui/Icons";
 import { CaseStatusBadge, LilacCard, StatusPill } from "./ui/LilacPrimitives";
 
@@ -53,6 +54,12 @@ interface CaseReviewViewProps {
   dismissedConflicts: Record<string, boolean>;
   onDismissConflict: (key: string) => void;
   onApplyConflict: (conflict: ConflictSuggestion) => void;
+  micCoordinator?: MicCoordinator;
+  activeMicOwner?: MicOwner;
+  onSaveMissingDetail?: (
+    fieldName: string,
+    rawInput: string
+  ) => Promise<{ ok: true } | { ok: false; error: string }>;
   confirmNote: string;
   setConfirmNote: (v: string) => void;
   amendReason: string;
@@ -105,6 +112,9 @@ export function CaseReviewView({
   dismissedConflicts,
   onDismissConflict,
   onApplyConflict,
+  micCoordinator,
+  activeMicOwner = "none",
+  onSaveMissingDetail,
   confirmNote,
   setConfirmNote,
   amendReason,
@@ -241,6 +251,9 @@ export function CaseReviewView({
         dismissedConflictKeys={dismissedConflicts}
         onDismissConflict={onDismissConflict}
         onApplyConflict={onApplyConflict}
+        micCoordinator={micCoordinator}
+        activeMicOwner={activeMicOwner}
+        onSaveMissingDetail={onSaveMissingDetail}
       />
 
       {/* Editable Structured Case Details Card */}
