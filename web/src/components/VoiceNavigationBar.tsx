@@ -312,7 +312,9 @@ export const VoiceNavigationBar = forwardRef<VoiceNavigationBarHandle, VoiceNavi
     }));
 
     const recorderBusy =
-      activeMicOwner === "case_recorder" || activeMicOwner === "clarification_recorder";
+      activeMicOwner === "case_recorder" ||
+      activeMicOwner === "clarification_recorder" ||
+      activeMicOwner === "field_dictation";
     const statusBadge = describeVoiceNavState({
       supported,
       optedIn,

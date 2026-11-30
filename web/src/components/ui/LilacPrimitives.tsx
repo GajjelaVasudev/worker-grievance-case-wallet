@@ -64,6 +64,16 @@ export function formatCaseStatusMeta(status: string): { label: string; tone: Pil
       return { label: "Response Reported", tone: "lilac" };
     case "escalation_reported":
       return { label: "Escalation Reported", tone: "lilac" };
+    case "follow_up_reported":
+      return { label: "Follow-Up Sent", tone: "lilac" };
+    case "resolved":
+      return { label: "Resolved (Worker-Recorded)", tone: "success" };
+    case "partially_resolved":
+      return { label: "Partially Resolved", tone: "lilac" };
+    case "rejected":
+      return { label: "Rejected by Platform", tone: "warning" };
+    case "unresolved":
+      return { label: "Unresolved · Open for Escalation", tone: "warning" };
     case "closed":
       return { label: "Closed", tone: "neutral" };
     default:
@@ -157,6 +167,7 @@ export interface ConfirmationSheetProps {
   confirmLabel: string;
   cancelLabel?: string;
   danger?: boolean;
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
   testId?: string;
@@ -174,6 +185,7 @@ export function ConfirmationSheet({
   confirmLabel,
   cancelLabel = "Cancel, Go Back",
   danger = false,
+  confirmDisabled = false,
   onConfirm,
   onCancel,
   testId = "sensitive-voice-action-dialog",
@@ -241,8 +253,9 @@ export function ConfirmationSheet({
         <div className="flex flex-col gap-2.5 pt-1">
           <button
             type="button"
+            disabled={confirmDisabled}
             onClick={onConfirm}
-            className={`w-full min-h-[52px] rounded-full px-6 py-3 text-sm font-semibold text-white flex items-center justify-center gap-2 shadow-lilac-sm active:scale-[0.99] transition-transform ${
+            className={`w-full min-h-[52px] rounded-full px-6 py-3 text-sm font-semibold text-white flex items-center justify-center gap-2 shadow-lilac-sm active:scale-[0.99] transition-transform disabled:opacity-60 disabled:cursor-not-allowed ${
               danger ? "bg-warning-ink hover:opacity-95" : "bg-ink hover:bg-ink/90"
             }`}
           >
@@ -251,8 +264,9 @@ export function ConfirmationSheet({
           </button>
           <button
             type="button"
+            disabled={confirmDisabled}
             onClick={onCancel}
-            className="w-full min-h-[48px] rounded-full bg-lilac-tint hover:bg-lilac-fixed px-6 py-3 text-sm font-semibold text-violet-label active:scale-[0.99] transition-transform"
+            className="w-full min-h-[48px] rounded-full bg-lilac-tint hover:bg-lilac-fixed px-6 py-3 text-sm font-semibold text-violet-label active:scale-[0.99] transition-transform disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {cancelLabel}
           </button>

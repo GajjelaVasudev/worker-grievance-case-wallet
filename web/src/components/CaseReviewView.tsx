@@ -12,6 +12,7 @@ import {
   markFieldAsWorkerEdited,
   recordingOrderMap,
 } from "../voice/extractionHelpers";
+import type { MicCoordinator, MicOwner } from "../voice/micCoordinator";
 import { CheckCircleIcon, LockIcon, MicIcon, ShieldIcon, TrashIcon } from "./ui/Icons";
 import { CaseStatusBadge, LilacCard, StatusPill } from "./ui/LilacPrimitives";
 
@@ -53,17 +54,25 @@ interface CaseReviewViewProps {
   dismissedConflicts: Record<string, boolean>;
   onDismissConflict: (key: string) => void;
   onApplyConflict: (conflict: ConflictSuggestion) => void;
+  micCoordinator?: MicCoordinator;
+  activeMicOwner?: MicOwner;
+  onSaveMissingDetail?: (
+    fieldName: string,
+    rawInput: string
+  ) => Promise<{ ok: true } | { ok: false; error: string }>;
   confirmNote: string;
   setConfirmNote: (v: string) => void;
   amendReason: string;
   setAmendReason: (v: string) => void;
   onSaveDraft: () => void;
   onRequestConfirmCase: () => void;
+  isConfirmingCase?: boolean;
   onAmendConfirmed: () => void;
   onRequestDeleteCase: () => void;
   onOpenRecorder: () => void;
   onOpenClarification: () => void;
   onOpenEvidence: () => void;
+  onOpenRouting?: () => void;
 }
 
 export function CaseReviewView({
@@ -104,17 +113,22 @@ export function CaseReviewView({
   dismissedConflicts,
   onDismissConflict,
   onApplyConflict,
+  micCoordinator,
+  activeMicOwner = "none",
+  onSaveMissingDetail,
   confirmNote,
   setConfirmNote,
   amendReason,
   setAmendReason,
   onSaveDraft,
   onRequestConfirmCase,
+  isConfirmingCase = false,
   onAmendConfirmed,
   onRequestDeleteCase,
   onOpenRecorder,
   onOpenClarification,
   onOpenEvidence,
+  onOpenRouting,
 }: CaseReviewViewProps) {
   function editFieldWithProvenance(fieldName: string, setter: (v: string) => void, value: string) {
     setter(value);
@@ -239,6 +253,9 @@ export function CaseReviewView({
         dismissedConflictKeys={dismissedConflicts}
         onDismissConflict={onDismissConflict}
         onApplyConflict={onApplyConflict}
+        micCoordinator={micCoordinator}
+        activeMicOwner={activeMicOwner}
+        onSaveMissingDetail={onSaveMissingDetail}
       />
 
       {/* Editable Structured Case Details Card */}
@@ -641,10 +658,11 @@ export function CaseReviewView({
             <div className="flex flex-col sm:flex-row gap-2.5">
               <button
                 type="button"
+                disabled={isConfirmingCase}
                 onClick={onRequestConfirmCase}
-                className="flex-1 min-h-[50px] rounded-full bg-ink hover:bg-ink/90 px-5 py-3 text-sm font-semibold text-white shadow-lilac-sm"
+                className="flex-1 min-h-[50px] rounded-full bg-ink hover:bg-ink/90 disabled:bg-surface-dim px-5 py-3 text-sm font-semibold text-white shadow-lilac-sm"
               >
-                Confirm Case Details
+                {isConfirmingCase ? "Confirming Case..." : "Confirm Case Details"}
               </button>
               <button
                 type="button"
@@ -703,6 +721,15 @@ export function CaseReviewView({
         >
           Manage Evidence Checklist &rarr;
         </button>
+        {onOpenRouting && (
+          <button
+            type="button"
+            onClick={onOpenRouting}
+            className="min-h-[42px] rounded-full bg-surface border border-surface-dim hover:bg-surface-low px-4 py-2 text-xs font-semibold text-ink"
+          >
+            Grievance Routing &amp; Timeline &rarr;
+          </button>
+        )}
       </div>
     </div>
   );

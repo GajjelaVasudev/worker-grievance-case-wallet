@@ -120,6 +120,12 @@ export function describeVoiceNavState(params: {
       toneClass: "bg-lilac-tint text-violet-label",
     };
   }
+  if (params.activeMicOwner === "field_dictation") {
+    return {
+      label: "Paused while dictating answer",
+      toneClass: "bg-lilac-tint text-violet-label",
+    };
+  }
   if (!params.optedIn || params.interactionState === "off") {
     return {
       label: "Voice navigation is off",

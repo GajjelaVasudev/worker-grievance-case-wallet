@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/><meta content="mobile_stack" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700&amp;display=swap" rel="stylesheet"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{width:100vw;margin:0;padding:0;}body{overscroll-behavior:none;}.pb-safe{padding-bottom:env(safe-area-inset-bottom,0px);}.pt-safe{padding-top:env(safe-area-inset-top,0px);}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: 'class', theme: { extend: { colors: { 'on-tertiary': '#ffffff', 'surface-container-high': '#e8e8ec', 'surface-tint': '#5c5d6d', 'primary-fixed': '#e1e1f3', 'secondary-fixed-dim': '#c9beff', 'outline-variant': '#c7c5cc', 'on-secondary-fixed-variant': '#483795', 'surface-dim': '#dad9dd', 'error': '#ba1a1a', 'on-secondary-container': '#3c2a89', 'tertiary': '#000f08', 'primary': '#080a17', 'outline': '#77767c', 'on-tertiary-fixed-variant': '#005139', 'on-tertiary-container': '#4e9778', 'secondary-fixed': '#e6deff', 'on-surface-variant': '#46464c', 'secondary': '#6050af', 'surface': '#faf9fd', 'on-secondary': '#ffffff', 'secondary-container': '#a898fd', 'primary-container': '#1f212e', 'surface-variant': '#e3e2e6', 'surface-bright': '#faf9fd', 'error-container': '#ffdad6', 'inverse-surface': '#2f3033', 'on-primary-fixed-variant': '#444654', 'surface-container-lowest': '#ffffff', 'surface-container-low': '#f4f3f7', 'on-error': '#ffffff', 'on-surface': '#1a1c1e', 'tertiary-fixed': '#a7f2ce', 'on-error-container': '#93000a', 'tertiary-container': '#00281a', 'on-tertiary-fixed': '#002115', 'primary-fixed-dim': '#c5c5d7', 'on-primary-container': '#878898', 'background': '#faf9fd', 'inverse-on-surface': '#f1f0f4', 'inverse-primary': '#c5c5d7', 'on-secondary-fixed': '#1b0062', 'tertiary-fixed-dim': '#8cd6b3', 'surface-container': '#eeedf1', 'surface-container-highest': '#e3e2e6', 'on-background': '#1a1c1e', 'on-primary-fixed': '#191b28', 'on-primary': '#ffffff' }, borderRadius: { 'DEFAULT': '1rem', 'lg': '2rem', 'xl': '3rem', 'full': '9999px' }, spacing: { 'margin': '2.5rem', 'margin-mobile': '1.25rem', 'space-sm': '0.5rem', 'space-xl': '2.5rem', 'space-lg': '1.5rem', 'gutter': '1.5rem', 'space-md': '1rem', 'space-xs': '0.25rem', 'gutter-mobile': '1rem' }, fontFamily: { 'body-lg': ['Plus Jakarta Sans'], 'headline-md': ['Plus Jakarta Sans'], 'label-md': ['Plus Jakarta Sans'], 'body-sm': ['Plus Jakarta Sans'], 'headline-lg-mobile': ['Plus Jakarta Sans'], 'title-lg': ['Plus Jakarta Sans'], 'label-sm': ['Plus Jakarta Sans'], 'display-mobile': ['Plus Jakarta Sans'], 'headline-sm': ['Plus Jakarta Sans'], 'body-md': ['Plus Jakarta Sans'], 'headline-lg': ['Plus Jakarta Sans'], 'display': ['Plus Jakarta Sans'], 'title-md': ['Plus Jakarta Sans'] }, fontSize: { 'body-lg': ['18px', { lineHeight: '28px', fontWeight: '400' }], 'headline-md': ['28px', { lineHeight: '36px', letterSpacing: '-0.01em', fontWeight: '600' }], 'label-md': ['14px', { lineHeight: '20px', letterSpacing: '0.01em', fontWeight: '600' }], 'body-sm': ['13px', { lineHeight: '20px', fontWeight: '400' }], 'headline-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.01em', fontWeight: '700' }], 'title-lg': ['18px', { lineHeight: '26px', fontWeight: '600' }], 'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.02em', fontWeight: '600' }], 'display-mobile': ['36px', { lineHeight: '44px', letterSpacing: '-0.01em', fontWeight: '700' }], 'headline-sm': ['22px', { lineHeight: '30px', fontWeight: '600' }], 'body-md': ['15px', { lineHeight: '24px', fontWeight: '400' }], 'headline-lg': ['40px', { lineHeight: '48px', letterSpacing: '-0.015em', fontWeight: '700' }], 'display': ['56px', { lineHeight: '68px', letterSpacing: '-0.02em', fontWeight: '700' }], 'title-md': ['16px', { lineHeight: '24px', fontWeight: '600' }] } } } };</script><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head><body class="bg-surface font-body-md text-on-surface antialiased min-h-screen flex flex-col"><header class="fixed top-0 w-full z-50 bg-surface/85 backdrop-blur-xl pt-safe shadow-[0_1px_8px_rgba(0,0,0,0.04)]"><div class="h-16 px-gutter-mobile flex items-center justify-between"><div class="flex items-center gap-space-xs"><button aria-label="Go back" class="min-h-[44px] min-w-[44px] -ml-2 rounded-full flex items-center justify-center text-primary hover:bg-surface-container transition-colors" onclick="history.back()"><span class="material-symbols-outlined text-[24px]">arrow_back</span></button><div class="flex flex-col"><h1 class="font-title-lg text-title-lg text-primary-container leading-tight truncate max-w-[190px]">Case Details</h1><span class="font-label-sm text-label-sm text-secondary">Encrypted Grievance Docket</span></div></div><div class="flex items-center gap-space-sm"><div class="flex items-center gap-1 px-space-sm py-1 bg-tertiary-fixed rounded-full"><span class="material-symbols-outlined text-on-tertiary-fixed text-[16px]">lock</span><span class="font-label-sm text-label-sm text-on-tertiary-fixed font-semibold">Secure</span></div><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div></div></div></header><main class="flex-1 w-full bg-surface pt-16 pb-safe px-margin-mobile flex flex-col"><div class="flex flex-col w-full pb-8">
+<!-- Case Brief Card -->
+<div class="relative overflow-hidden bg-surface-container-lowest rounded-lg p-space-lg shadow-[0_10px_30px_-10px_rgba(157,141,241,0.14)] mb-space-lg">
+<div class="flex items-center justify-between gap-space-sm mb-space-xs">
+<div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-fixed text-on-secondary-fixed">
+<span class="material-symbols-outlined text-[14px]">tag</span>
+<span class="font-label-sm text-label-sm font-semibold">SW-90218</span>
+</div>
+<div class="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm">
+<span class="material-symbols-outlined text-[14px] text-error">trending_down</span>
+<span>Claimed: <strong class="text-on-surface font-semibold">₹350</strong></span>
+</div>
+</div>
+<div class="mt-space-sm">
+<h2 class="font-title-lg text-title-lg text-primary-container font-bold tracking-tight">Record Grievance Outcome</h2>
+<p class="font-body-md text-body-md text-on-surface-variant mt-1 leading-snug">
+        Document the current outcome with Swiggy Hub. You can update this later if circumstances change or platform replies again.
+      </p>
+</div>
+<!-- Soft ambient spark decor -->
+<div class="absolute -right-4 -bottom-4 w-24 h-24 bg-gradient-to-tl from-secondary-container/20 to-transparent rounded-full pointer-events-none blur-xl"></div>
+</div>
+<!-- Step Instruction -->
+<div class="flex items-center justify-between mb-space-sm px-1">
+<span class="font-label-md text-label-md text-primary uppercase tracking-wider">Step 1: Select Status</span>
+<span class="font-label-sm text-label-sm text-secondary font-semibold">1 of 4 selected</span>
+</div>
+<!-- Outcome Selection Grid -->
+<div aria-label="Grievance Outcome Status" class="grid grid-cols-2 gap-space-sm mb-space-lg" id="outcome-options" role="radiogroup">
+<!-- Option 1: Partially Resolved (Default Selected) -->
+<button aria-checked="true" class="outcome-card text-left p-space-md rounded-lg transition-all duration-200 relative bg-surface-container-lowest shadow-[0_4px_20px_-4px_rgba(96,80,175,0.25)] flex flex-col justify-between" data-outcome="partial" onclick="selectOutcome('partial', this)" role="radio" type="button">
+<div class="flex items-start justify-between w-full mb-space-xs">
+<div class="w-8 h-8 rounded-full bg-secondary-fixed flex items-center justify-center text-on-secondary-fixed">
+<span class="material-symbols-outlined text-[18px]">timelapse</span>
+</div>
+<div class="w-5 h-5 rounded-full bg-secondary text-on-secondary flex items-center justify-center checkmark-badge shadow-sm">
+<span class="material-symbols-outlined text-[14px]">check</span>
+</div>
+</div>
+<div>
+<p class="font-title-md text-title-md text-primary font-bold leading-tight">Partially Resolved</p>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-1">Platform offered partial concession</p>
+</div>
+</button>
+<!-- Option 2: Fully Resolved -->
+<button aria-checked="false" class="outcome-card text-left p-space-md rounded-lg transition-all duration-200 relative bg-surface-container-low hover:bg-surface-container-lowest flex flex-col justify-between" data-outcome="resolved" onclick="selectOutcome('resolved', this)" role="radio" type="button">
+<div class="flex items-start justify-between w-full mb-space-xs">
+<div class="w-8 h-8 rounded-full bg-tertiary-fixed flex items-center justify-center text-on-tertiary-fixed">
+<span class="material-symbols-outlined text-[18px]">verified</span>
+</div>
+<div class="w-5 h-5 rounded-full bg-surface-container text-transparent flex items-center justify-center checkmark-badge">
+<span class="material-symbols-outlined text-[14px]">check</span>
+</div>
+</div>
+<div>
+<p class="font-title-md text-title-md text-primary font-bold leading-tight">Resolved</p>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-1">Full ₹350 surge recovered</p>
+</div>
+</button>
+<!-- Option 3: Rejected -->
+<button aria-checked="false" class="outcome-card text-left p-space-md rounded-lg transition-all duration-200 relative bg-surface-container-low hover:bg-surface-container-lowest flex flex-col justify-between" data-outcome="rejected" onclick="selectOutcome('rejected', this)" role="radio" type="button">
+<div class="flex items-start justify-between w-full mb-space-xs">
+<div class="w-8 h-8 rounded-full bg-error-container flex items-center justify-center text-on-error-container">
+<span class="material-symbols-outlined text-[18px]">cancel</span>
+</div>
+<div class="w-5 h-5 rounded-full bg-surface-container text-transparent flex items-center justify-center checkmark-badge">
+<span class="material-symbols-outlined text-[14px]">check</span>
+</div>
+</div>
+<div>
+<p class="font-title-md text-title-md text-primary font-bold leading-tight">Rejected</p>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-1">Platform denied grievance claim</p>
+</div>
+</button>
+<!-- Option 4: Unresolved -->
+<button aria-checked="false" class="outcome-card text-left p-space-md rounded-lg transition-all duration-200 relative bg-surface-container-low hover:bg-surface-container-lowest flex flex-col justify-between" data-outcome="unresolved" onclick="selectOutcome('unresolved', this)" role="radio" type="button">
+<div class="flex items-start justify-between w-full mb-space-xs">
+<div class="w-8 h-8 rounded-full bg-surface-container-highest flex items-center justify-center text-on-surface-variant">
+<span class="material-symbols-outlined text-[18px]">hourglass_disabled</span>
+</div>
+<div class="w-5 h-5 rounded-full bg-surface-container text-transparent flex items-center justify-center checkmark-badge">
+<span class="material-symbols-outlined text-[14px]">check</span>
+</div>
+</div>
+<div>
+<p class="font-title-md text-title-md text-primary font-bold leading-tight">No Response</p>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-1">SLA expired with zero update</p>
+</div>
+</button>
+</div>
+<!-- Detailed Inputs Container -->
+<div class="bg-surface-container-lowest rounded-lg p-space-lg shadow-[0_10px_30px_-10px_rgba(157,141,241,0.12)] space-y-space-lg mb-space-lg">
+<!-- Amount Calculation Block (Dynamic for Partial) -->
+<div class="transition-opacity duration-200" id="payout-amount-section">
+<div class="flex items-center justify-between mb-1.5">
+<label class="font-title-md text-title-md text-primary-container font-semibold" for="amount-received">
+          What amount was received?
+        </label>
+<span class="font-label-sm text-label-sm text-secondary font-bold">Partial Credit</span>
+</div>
+<div class="relative flex items-center">
+<div class="absolute left-4 pointer-events-none flex items-center justify-center text-primary font-bold text-title-lg">
+          ₹
+        </div>
+<input class="w-full bg-surface-container-low text-primary font-title-lg text-title-lg font-bold pl-9 pr-4 py-3 rounded-full focus:outline-none focus:bg-surface-container-lowest transition-colors shadow-inner" id="amount-received" max="350" min="0" oninput="updateBalanceCalculation(this.value)" placeholder="0" type="number" value="250"/>
+</div>
+<!-- Live Ledger Pills -->
+<div class="grid grid-cols-2 gap-space-sm mt-space-sm">
+<div class="bg-surface-container-low rounded-DEFAULT p-space-sm flex items-center gap-2">
+<div class="w-6 h-6 rounded-full bg-tertiary-fixed flex items-center justify-center text-on-tertiary-fixed">
+<span class="material-symbols-outlined text-[14px]">south_west</span>
+</div>
+<div class="min-w-0">
+<p class="font-label-sm text-label-sm text-on-surface-variant truncate">Received</p>
+<p class="font-title-md text-title-md text-primary font-bold" id="stat-received">₹250</p>
+</div>
+</div>
+<div class="bg-secondary-fixed/50 rounded-DEFAULT p-space-sm flex items-center gap-2">
+<div class="w-6 h-6 rounded-full bg-secondary text-on-secondary flex items-center justify-center">
+<span class="material-symbols-outlined text-[14px]">pending</span>
+</div>
+<div class="min-w-0">
+<p class="font-label-sm text-label-sm text-on-secondary-fixed-variant truncate">Remaining Shortfall</p>
+<p class="font-title-md text-title-md text-on-secondary-fixed font-bold" id="stat-remaining">₹100</p>
+</div>
+</div>
+</div>
+</div>
+<!-- Description 1: What happened -->
+<div>
+<label class="block font-title-md text-title-md text-primary-container font-semibold mb-1" for="desc-happened">
+        What happened?
+      </label>
+<div class="relative">
+<textarea class="w-full bg-surface-container-low text-on-surface font-body-md text-body-md p-space-md rounded-DEFAULT focus:outline-none focus:bg-surface-container-lowest transition-colors resize-none leading-relaxed" id="desc-happened" placeholder="Explain what the platform communicated or paid..." rows="3">Swiggy Hub support credited ₹250 as platform concession for peak rain bonus. Did not credit remaining ₹100 surge multiplier.</textarea>
+</div>
+<div class="flex justify-between items-center mt-1 px-1">
+<span class="font-label-sm text-label-sm text-on-surface-variant">Be factual and brief</span>
+<span class="font-label-sm text-label-sm text-secondary">Logged via Hub Chat</span>
+</div>
+</div>
+<!-- Description 2: What remains unresolved (Visible for Partial/Unresolved) -->
+<div id="unresolved-details-section">
+<label class="block font-title-md text-title-md text-primary-container font-semibold mb-1" for="desc-unresolved">
+        What remains unresolved?
+      </label>
+<div class="relative">
+<textarea class="w-full bg-surface-container-low text-on-surface font-body-md text-body-md p-space-md rounded-DEFAULT focus:outline-none focus:bg-surface-container-lowest transition-colors resize-none leading-relaxed" id="desc-unresolved" placeholder="Detail the unpaid amount or pending support action..." rows="3">₹100 surge incentive discrepancy for 5 delivery orders completed between 11:00 PM and 11:45 PM on 15 Nov.</textarea>
+</div>
+<p class="font-label-sm text-label-sm text-on-surface-variant mt-1 px-1">
+        This pending delta will be preserved in your union docket for collective redressal.
+      </p>
+</div>
+<!-- Evidence Attachment & Quick Verification -->
+<div>
+<span class="block font-title-md text-title-md text-primary-container font-semibold mb-2">
+        Supporting Proof
+      </span>
+<div class="flex flex-wrap gap-2">
+<!-- Attached Evidence Chip -->
+<div class="inline-flex items-center gap-1.5 px-3 py-2 bg-secondary-fixed rounded-full text-on-secondary-fixed shadow-sm">
+<span class="material-symbols-outlined text-[16px] text-secondary font-bold">check_circle</span>
+<span class="font-label-sm text-label-sm font-semibold truncate max-w-[190px]">Bank SMS: ₹250 credited</span>
+<button aria-label="Remove attachment" class="ml-1 w-4 h-4 rounded-full bg-on-secondary-fixed/10 hover:bg-on-secondary-fixed/20 flex items-center justify-center" type="button">
+<span class="material-symbols-outlined text-[12px]">close</span>
+</button>
+</div>
+<!-- Add Evidence Pill Button -->
+<button class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-surface-container hover:bg-surface-container-high text-primary font-label-sm text-label-sm font-semibold transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">add_a_photo</span>
+<span>Attach payout slip</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Worker Protection Statutory Notice Banner -->
+<div class="relative overflow-hidden bg-primary-container text-on-primary rounded-lg p-space-md mb-space-lg shadow-md">
+<div class="flex items-start gap-space-sm">
+<div class="w-8 h-8 rounded-full bg-secondary flex items-center justify-center shrink-0 text-on-secondary mt-0.5">
+<span class="material-symbols-outlined text-[18px]">verified_user</span>
+</div>
+<div class="flex-1 min-w-0">
+<div class="flex items-center gap-1.5 mb-1">
+<h3 class="font-title-md text-title-md font-bold text-on-primary">Worker Rights Protected</h3>
+<span class="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-label-sm font-bold scale-90 origin-left">Statutory</span>
+</div>
+<p class="font-body-sm text-body-sm text-primary-fixed leading-relaxed">
+          Worker-recorded outcome. Recording this outcome <strong class="text-on-primary underline decoration-secondary">does not permanently waive</strong> your legal rights. Unresolved balances (<span class="font-bold text-secondary-fixed" id="banner-shortfall">₹100</span>) remain open for Union follow-up or statutory escalation under gig dispute standards.
+        </p>
+</div>
+</div>
+</div>
+<!-- Action CTA Controls -->
+<div class="flex flex-col items-center gap-space-sm w-full mt-auto">
+<button class="w-full py-4 px-6 rounded-full bg-primary-container text-surface hover:bg-primary active:scale-[0.98] transition-all shadow-[0_12px_24px_-8px_rgba(8,10,23,0.35)] flex items-center justify-center gap-2 font-label-md text-label-md font-bold" id="submit-outcome-btn" type="button">
+<span class="material-symbols-outlined text-[20px]">assignment_turned_in</span>
+<span>Record Outcome</span>
+</button>
+<button class="py-2.5 px-4 rounded-full text-secondary hover:text-on-secondary-container font-label-md text-label-md font-semibold transition-colors" onclick="history.back()" type="button">
+      Cancel and keep case active
+    </button>
+</div>
+</div>
+<script>
+  let totalClaim = 350;
+
+  function selectOutcome(type, buttonEl) {
+    // Reset all cards
+    const cards = document.querySelectorAll('.outcome-card');
+    cards.forEach(card => {
+      card.setAttribute('aria-checked', 'false');
+      card.classList.remove('bg-surface-container-lowest', 'shadow-[0_4px_20px_-4px_rgba(96,80,175,0.25)]');
+      card.classList.add('bg-surface-container-low');
+      
+      const badge = card.querySelector('.checkmark-badge');
+      if (badge) {
+        badge.classList.remove('bg-secondary', 'text-on-secondary', 'shadow-sm');
+        badge.classList.add('bg-surface-container', 'text-transparent');
+      }
+    });
+
+    // Mark current selected
+    buttonEl.setAttribute('aria-checked', 'true');
+    buttonEl.classList.remove('bg-surface-container-low');
+    buttonEl.classList.add('bg-surface-container-lowest', 'shadow-[0_4px_20px_-4px_rgba(96,80,175,0.25)]');
+    
+    const activeBadge = buttonEl.querySelector('.checkmark-badge');
+    if (activeBadge) {
+      activeBadge.classList.remove('bg-surface-container', 'text-transparent');
+      activeBadge.classList.add('bg-secondary', 'text-on-secondary', 'shadow-sm');
+    }
+
+    // Dynamic field manipulation
+    const amountSection = document.getElementById('payout-amount-section');
+    const unresolvedSection = document.getElementById('unresolved-details-section');
+    const amountInput = document.getElementById('amount-received');
+    const descHappened = document.getElementById('desc-happened');
+
+    if (type === 'partial') {
+      amountSection.style.display = 'block';
+      unresolvedSection.style.display = 'block';
+      amountInput.value = 250;
+      updateBalanceCalculation(250);
+      descHappened.value = "Swiggy Hub support credited ₹250 as platform concession for peak rain bonus. Did not credit remaining ₹100 surge multiplier.";
+    } else if (type === 'resolved') {
+      amountSection.style.display = 'block';
+      unresolvedSection.style.display = 'none';
+      amountInput.value = 350;
+      updateBalanceCalculation(350);
+      descHappened.value = "Full surge shortfall of ₹350 was verified and settled directly into bank account.";
+    } else if (type === 'rejected') {
+      amountSection.style.display = 'none';
+      unresolvedSection.style.display = 'block';
+      updateBalanceCalculation(0);
+      descHappened.value = "Hub operations claimed rain zone trigger failed automated GPS checkpoint. Claim marked invalid by manager.";
+    } else if (type === 'unresolved') {
+      amountSection.style.display = 'none';
+      unresolvedSection.style.display = 'block';
+      updateBalanceCalculation(0);
+      descHappened.value = "Hub token #SW-90218 lapsed over 72 hours with no communication from partner operations.";
+    }
+  }
+
+  function updateBalanceCalculation(val) {
+    const receivedNum = Math.min(Math.max(Number(val) || 0, 0), totalClaim);
+    const shortfall = totalClaim - receivedNum;
+
+    const statReceived = document.getElementById('stat-received');
+    const statRemaining = document.getElementById('stat-remaining');
+    const bannerShortfall = document.getElementById('banner-shortfall');
+
+    if (statReceived) statReceived.textContent = '₹' + receivedNum;
+    if (statRemaining) statRemaining.textContent = '₹' + shortfall;
+    if (bannerShortfall) bannerShortfall.textContent = '₹' + shortfall;
+  }
+
+  // Micro feedback on primary action
+  document.getElementById('submit-outcome-btn').addEventListener('click', function() {
+    const originalText = this.innerHTML;
+    this.innerHTML = '<span class="material-symbols-outlined text-[20px] animate-spin">progress_activity</span><span>Encrypting & Recording...</span>';
+    this.disabled = true;
+    setTimeout(() => {
+      this.innerHTML = '<span class="material-symbols-outlined text-[20px]">check</span><span>Outcome Docketed</span>';
+      this.classList.replace('bg-primary-container', 'bg-tertiary-container');
+    }, 700);
+  });
+</script></main></body></html>

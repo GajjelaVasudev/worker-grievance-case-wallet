@@ -2,6 +2,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "re
 import {
   amendConfirmedCase,
   appendMilestone,
+  AppendMilestonePayload,
   CapabilitiesResponse,
   confirmCase,
   ConflictSuggestion,
@@ -30,6 +31,9 @@ import { EvidenceWalletView } from "./components/EvidenceWalletView";
 import { HelpView } from "./components/HelpView";
 import { HomeView } from "./components/HomeView";
 import { MyCasesView } from "./components/MyCasesView";
+import { RecordOutcomeView } from "./components/RecordOutcomeView";
+import { RecordSubmissionView } from "./components/RecordSubmissionView";
+import { RoutingNextStepsView } from "./components/RoutingNextStepsView";
 import { VoiceNavigationBar, type VoiceNavigationBarHandle } from "./components/VoiceNavigationBar";
 import { VoiceRecorderPanel, type VoiceRecorderPanelHandle } from "./components/VoiceRecorderPanel";
 import {
@@ -47,6 +51,11 @@ import {
   resolveConflictIntoDetails,
   sanitizeProvenanceMap,
 } from "./voice/extractionHelpers";
+import {
+  applyMissingDetailValueToPayload,
+  parseOrderIdsInput,
+} from "./voice/fieldDictation";
+import { isPostSubmissionActiveStatus } from "./voice/postSubmissionHelpers";
 import { createMicCoordinator, type MicOwner } from "./voice/micCoordinator";
 import { normalizeSpeechCommand, type VoiceCommandDefinition } from "./voice/voiceCommands";
 import { deriveOnboardingScreenContext } from "./voice/voiceOnboarding";
@@ -55,27 +64,16 @@ import {
   summarizeMissingCaseInformation,
   summarizeMissingEvidence,
 } from "./voice/voiceWorkflowHelpers";
-
-type AppView =
-  | "home"
-  | "cases"
-  | "help"
-  | "recorder"
-  | "clarification"
-  | "review"
-  | "evidence"
-  | "details";
-
-const VIEW_TITLES: Record<AppView, string> = {
-  home: "Home",
-  cases: "My Cases",
-  help: "Help & Privacy",
-  recorder: "Record Grievance",
-  clarification: "Clarify Details",
-  review: "Case Review",
-  evidence: "Evidence Wallet",
-  details: "Details & Timeline",
-};
+import {
+  type AppView,
+  buildLocationSearchForState,
+  createSingleFlightLock,
+  type NavigationEntry,
+  parseNavigationFromLocationSearch,
+  resolveDefaultSectionForView,
+  shouldNavigateAfterConfirmation,
+  VIEW_TITLES,
+} from "./voice/workflowNavigation";
 
 function emptyDetails(platform: PlatformName): PaymentDiscrepancyDetails {
   return {
@@ -139,6 +137,7 @@ function App() {
   const [editDiscrepancy, setEditDiscrepancy] = useState("");
   const [editCurrency, setEditCurrency] = useState("");
   const [editWorkCompleted, setEditWorkCompleted] = useState("");
+  const [editOrderIds, setEditOrderIds] = useState("");
   const [editSupportContact, setEditSupportContact] = useState("");
   const [editTicketId, setEditTicketId] = useState("");
   const [editSupportResponse, setEditSupportResponse] = useState("");
@@ -153,20 +152,10 @@ function App() {
   const [evidenceNote, setEvidenceNote] = useState("");
   const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
 
-  // Timeline Milestone State
-  const [milestoneType, setMilestoneType] = useState<
-    | "worker_reported_submission"
-    | "evidence_backed_submission"
-    | "platform_acknowledgement_reported"
-    | "platform_response_reported"
-    | "escalation_reported"
-    | "closed"
-    | "note_added"
-  >("worker_reported_submission");
-  const [milestoneTitle, setMilestoneTitle] = useState("");
-  const [milestoneRef, setMilestoneRef] = useState("");
-  const [milestoneNotes, setMilestoneNotes] = useState("");
-  const [milestoneEvidenceIds, setMilestoneEvidenceIds] = useState<string[]>([]);
+  // Post-Submission Routing & Timeline Milestone State
+  const [submissionChannelHint, setSubmissionChannelHint] = useState<string | null>(null);
+  const milestoneLockRef = useRef(createSingleFlightLock());
+  const [submittingMilestone, setSubmittingMilestone] = useState(false);
 
   // Opt-In Voice Navigation, App Screen History, and Shared Microphone Coordinator
   const micCoordinator = useMemo(() => createMicCoordinator(), []);
@@ -175,9 +164,22 @@ function App() {
   const clarificationRef = useRef<ClarificationPanelHandle | null>(null);
   const [activeMicOwner, setActiveMicOwner] = useState<MicOwner>("none");
   const [currentSectionId, setCurrentSectionId] = useState<string>("home-section");
-  const [navHistory, setNavHistory] = useState<
-    Array<{ view: AppView; caseId: string | null; sectionId: string }>
-  >([]);
+  const [navHistory, setNavHistory] = useState<NavigationEntry[]>([]);
+  const casesRef = useRef<GrievanceCase[]>([]);
+  casesRef.current = cases;
+  const activeViewRef = useRef<AppView>("home");
+  activeViewRef.current = activeView;
+  const selectedCaseIdRef = useRef<string | null>(null);
+  selectedCaseIdRef.current = selectedCaseId;
+  const currentSectionIdRef = useRef<string>("home-section");
+  currentSectionIdRef.current = currentSectionId;
+
+  const confirmLockRef = useRef(createSingleFlightLock());
+  const createDraftLockRef = useRef(createSingleFlightLock());
+  const ensureDraftPromiseRef = useRef<Promise<GrievanceCase> | null>(null);
+  const executingSensitiveRef = useRef(false);
+  const [confirmingCase, setConfirmingCase] = useState(false);
+  const [executingSensitiveAction, setExecutingSensitiveAction] = useState(false);
   const [repeatQuestionTrigger, setRepeatQuestionTrigger] = useState(0);
   const [autoStartRecorderToken, setAutoStartRecorderToken] = useState(0);
   const [autoStartClarifToken, setAutoStartClarifToken] = useState(0);
@@ -209,7 +211,7 @@ function App() {
   useEffect(() => {
     if (!pendingSensitiveAction) return;
     function onKeyDown(ev: KeyboardEvent) {
-      if (ev.key === "Escape") {
+      if (ev.key === "Escape" && !executingSensitiveRef.current) {
         setPendingSensitiveAction(null);
       }
     }
@@ -225,8 +227,32 @@ function App() {
         setHealth(healthData);
         setCapabilities(capData);
         setCases(caseList);
-        if (caseList.length > 0 && !selectedCaseId) {
-          setSelectedCaseId(caseList[0].id);
+
+        const search = typeof window !== "undefined" ? window.location.search : "";
+        const resolved = parseNavigationFromLocationSearch(search, caseList);
+        const targetView = search ? resolved.view : activeViewRef.current;
+        const targetCaseId = search
+          ? resolved.caseId
+          : selectedCaseIdRef.current && caseList.some((c) => c.id === selectedCaseIdRef.current)
+          ? selectedCaseIdRef.current
+          : resolved.caseId;
+        const targetSection = search
+          ? resolved.sectionId
+          : resolveDefaultSectionForView(targetView);
+
+        setActiveView(targetView);
+        setSelectedCaseId(targetCaseId);
+        setCurrentSectionId(targetSection);
+        if (typeof window !== "undefined") {
+          const nextSearch = buildLocationSearchForState({
+            view: targetView,
+            caseId: targetCaseId,
+          });
+          window.history.replaceState(
+            { view: targetView, caseId: targetCaseId, sectionId: targetSection } satisfies NavigationEntry,
+            "",
+            `${window.location.pathname}${nextSearch}${window.location.hash}`
+          );
         }
       })
       .catch((err: unknown) => {
@@ -237,14 +263,71 @@ function App() {
       .finally(() => {
         setCasesLoading(false);
       });
-  }, [selectedCaseId]);
-
-  useEffect(() => {
-    loadInitialData();
   }, []);
 
   useEffect(() => {
-    setMilestoneEvidenceIds([]);
+    loadInitialData();
+  }, [loadInitialData]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    function handlePopState(ev: PopStateEvent) {
+      const stateCandidate = ev.state as Partial<NavigationEntry> | null;
+      const fromUrl = parseNavigationFromLocationSearch(
+        window.location.search,
+        casesRef.current
+      );
+      const targetView: AppView = stateCandidate?.view ?? fromUrl.view;
+      const candidateCaseId =
+        stateCandidate && "caseId" in stateCandidate ? (stateCandidate.caseId ?? null) : fromUrl.caseId;
+      const resolvedCaseId =
+        candidateCaseId && casesRef.current.some((c) => c.id === candidateCaseId)
+          ? candidateCaseId
+          : fromUrl.caseId;
+      const targetSection =
+        stateCandidate?.sectionId ?? resolveDefaultSectionForView(targetView);
+
+      const unsavedClarification =
+        selectedCaseIdRef.current && resolvedCaseId !== selectedCaseIdRef.current
+          ? clarificationRef.current?.getUnsavedReason()
+          : null;
+      if (unsavedClarification) {
+        setError(`${unsavedClarification} Finish or discard it before leaving this case.`);
+        const currentSearch = buildLocationSearchForState({
+          view: activeViewRef.current,
+          caseId: selectedCaseIdRef.current,
+        });
+        window.history.pushState(
+          {
+            view: activeViewRef.current,
+            caseId: selectedCaseIdRef.current,
+            sectionId: currentSectionIdRef.current,
+          } satisfies NavigationEntry,
+          "",
+          `${window.location.pathname}${currentSearch}${window.location.hash}`
+        );
+        return;
+      }
+
+      if (
+        resolvedCaseId !== selectedCaseIdRef.current ||
+        targetSection !== "evidence-checklist-section"
+      ) {
+        setHighlightMissingEvidence(false);
+      }
+      setActiveView(targetView);
+      setSelectedCaseId(resolvedCaseId);
+      setCurrentSectionId(targetSection);
+      setNavHistory((prev) => (prev.length > 0 ? prev.slice(0, -1) : prev));
+      focusSection(targetSection);
+    }
+
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  useEffect(() => {
+    setSubmissionChannelHint(null);
     setDismissedConflicts({});
   }, [selectedCase?.id]);
 
@@ -267,12 +350,13 @@ function App() {
     );
     setEditCurrency(active.currency ?? "");
     setEditWorkCompleted(active.work_completed_summary ?? "");
+    setEditOrderIds(active.affected_order_or_trip_ids?.join(", ") ?? "");
     setEditSupportContact(active.support_contact_summary ?? "");
     setEditTicketId(active.prior_ticket_id ?? "");
     setEditSupportResponse(active.support_response_summary ?? "");
     setEditDescription(active.issue_description ?? "");
     setDraftProvenance(selectedCase.field_provenance ?? {});
-  }, [selectedCase?.id, selectedCase?.updated_at]);
+  }, [selectedCase?.id, selectedCase?.updated_at, selectedCase?.extraction_drafts?.length, selectedCase?.status]);
 
   function replaceCaseInList(updated: GrievanceCase) {
     setCases((prev) => {
@@ -296,7 +380,7 @@ function App() {
       discrepancy_amount_inr: toNullableNumber(editDiscrepancy),
       currency: editCurrency.trim() || null,
       work_completed_summary: editWorkCompleted.trim() || null,
-      affected_order_or_trip_ids: null,
+      affected_order_or_trip_ids: parseOrderIdsInput(editOrderIds),
       prior_ticket_id: editTicketId.trim() || null,
       support_contact_summary: editSupportContact.trim() || null,
       support_response_summary: editSupportResponse.trim() || null,
@@ -306,7 +390,10 @@ function App() {
 
   async function handleEnsureVoiceDraftCase(): Promise<GrievanceCase> {
     if (selectedCase) return selectedCase;
-    const created = await createPaymentCase({
+    if (ensureDraftPromiseRef.current) {
+      return ensureDraftPromiseRef.current;
+    }
+    const pending = createPaymentCase({
       platform: "other",
       jurisdiction_state: null,
       summary_title: topicPrompt,
@@ -314,41 +401,66 @@ function App() {
         ...emptyDetails("other"),
         platform: null,
       },
-    });
-    setTopicPrompt(null);
-    replaceCaseInList(created);
-    return created;
+    })
+      .then((created) => {
+        setTopicPrompt(null);
+        replaceCaseInList(created);
+        if (typeof window !== "undefined") {
+          const nextSearch = buildLocationSearchForState({
+            view: activeViewRef.current,
+            caseId: created.id,
+          });
+          window.history.replaceState(
+            {
+              view: activeViewRef.current,
+              caseId: created.id,
+              sectionId: currentSectionIdRef.current,
+            } satisfies NavigationEntry,
+            "",
+            `${window.location.pathname}${nextSearch}${window.location.hash}`
+          );
+        }
+        return created;
+      })
+      .finally(() => {
+        ensureDraftPromiseRef.current = null;
+      });
+    ensureDraftPromiseRef.current = pending;
+    return pending;
   }
 
   async function handleCreateDraft(e: FormEvent) {
     e.preventDefault();
+    if (createDraftLockRef.current.isRunning()) return;
     setError(null);
     setStatusMessage(null);
     try {
-      const created = await createPaymentCase({
-        platform: newPlatform,
-        jurisdiction_state: null,
-        summary_title: newTitle.trim() || null,
-        details: {
-          ...emptyDetails(newPlatform),
-          work_city: newCity.trim() || null,
-          payout_cycle_raw: newCycleRaw.trim() || null,
-          incentive_scheme_name: newScheme.trim() || null,
-          expected_amount_inr: toNullableNumber(newExpected),
-          received_amount_inr: toNullableNumber(newReceived),
-          issue_description: newDescription.trim() || null,
-        },
+      await createDraftLockRef.current.run(async () => {
+        const created = await createPaymentCase({
+          platform: newPlatform,
+          jurisdiction_state: null,
+          summary_title: newTitle.trim() || null,
+          details: {
+            ...emptyDetails(newPlatform),
+            work_city: newCity.trim() || null,
+            payout_cycle_raw: newCycleRaw.trim() || null,
+            incentive_scheme_name: newScheme.trim() || null,
+            expected_amount_inr: toNullableNumber(newExpected),
+            received_amount_inr: toNullableNumber(newReceived),
+            issue_description: newDescription.trim() || null,
+          },
+        });
+        replaceCaseInList(created);
+        setNewTitle("");
+        setNewCity("");
+        setNewCycleRaw("");
+        setNewExpected("");
+        setNewReceived("");
+        setNewScheme("");
+        setNewDescription("");
+        setStatusMessage(`Created draft ${created.case_code}. Review and confirm to lock facts.`);
+        navigateTo("review", created.id, "case-review-section");
       });
-      replaceCaseInList(created);
-      setNewTitle("");
-      setNewCity("");
-      setNewCycleRaw("");
-      setNewExpected("");
-      setNewReceived("");
-      setNewScheme("");
-      setNewDescription("");
-      setStatusMessage(`Created draft ${created.case_code}. Review and confirm to lock facts.`);
-      navigateTo("review", created.id, "case-review-section");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to create draft case");
     }
@@ -370,6 +482,52 @@ function App() {
       setStatusMessage(`Draft ${updated.case_code} saved with field provenance.`);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to update draft");
+    }
+  }
+
+  async function handleSaveMissingDetail(
+    fieldName: string,
+    rawInput: string
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (!selectedCase) {
+      return { ok: false, error: "No active case selected." };
+    }
+    if (selectedCase.status !== "draft") {
+      return {
+        ok: false,
+        error:
+          "This case is already confirmed locally. Enter an amendment reason below and use Amend Confirmed Case to change facts.",
+      };
+    }
+
+    const applied = applyMissingDetailValueToPayload({
+      details: buildEditedDetails(),
+      platform: editPlatform,
+      fieldName,
+      rawInput,
+      provenance: draftProvenance,
+    });
+    if (!applied.ok) {
+      return applied;
+    }
+
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const updated = await updateDraftCase(selectedCase.id, {
+        platform: applied.updatedPlatform,
+        jurisdiction_state: editJurisdiction.trim() || null,
+        summary_title: editTitle.trim() || null,
+        details: applied.updatedDetails,
+        field_provenance: sanitizeProvenanceMap(applied.updatedProvenance),
+      });
+      replaceCaseInList(updated);
+      setStatusMessage(`Saved missing case detail to draft ${updated.case_code}.`);
+      return { ok: true };
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to save case detail";
+      setError(msg);
+      return { ok: false, error: msg };
     }
   }
 
@@ -400,24 +558,46 @@ function App() {
     }
   }
 
-  async function handleConfirmCase() {
-    if (!selectedCase) return;
+  async function handleConfirmCase(overrideCase?: GrievanceCase): Promise<boolean> {
+    const targetCase = overrideCase ?? selectedCase;
+    if (!targetCase || confirmLockRef.current.isRunning()) return false;
     setError(null);
     setStatusMessage(null);
+    setConfirmingCase(true);
     try {
-      const confirmed = await confirmCase(selectedCase.id, {
-        confirm: true,
-        platform: editPlatform,
-        jurisdiction_state: editJurisdiction.trim() || null,
-        summary_title: editTitle.trim() || null,
-        details: buildEditedDetails(),
-        worker_confirmation_note: confirmNote.trim() || null,
+      const result = await confirmLockRef.current.run(async () => {
+        const confirmed = await confirmCase(targetCase.id, {
+          confirm: true,
+          platform: editPlatform,
+          jurisdiction_state: editJurisdiction.trim() || null,
+          summary_title: editTitle.trim() || null,
+          details: buildEditedDetails(),
+          worker_confirmation_note: confirmNote.trim() || null,
+        });
+        replaceCaseInList(confirmed);
+        const navDecision = shouldNavigateAfterConfirmation({
+          confirmedCase: confirmed,
+          expectedCaseId: targetCase.id,
+        });
+        if (!navDecision.navigate) {
+          setError(
+            "Case confirmation did not return a confirmed case status. Review details and try again."
+          );
+          return false;
+        }
+        setConfirmNote("");
+        setStatusMessage(
+          `Case ${confirmed.case_code} confirmed locally by worker. Upload supporting proof below.`
+        );
+        navigateTo(navDecision.targetView, confirmed.id, navDecision.sectionId);
+        return true;
       });
-      replaceCaseInList(confirmed);
-      setConfirmNote("");
-      setStatusMessage(`Case ${confirmed.case_code} confirmed locally by worker.`);
+      return result.executed ? result.value : false;
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to confirm case");
+      return false;
+    } finally {
+      setConfirmingCase(false);
     }
   }
 
@@ -462,34 +642,34 @@ function App() {
     }
   }
 
-  async function handleAppendMilestone(e: FormEvent) {
-    e.preventDefault();
-    if (!selectedCase) return;
+  async function handleAppendMilestonePayload(
+    payload: AppendMilestonePayload,
+    afterSave?: { view: AppView; sectionId: string; statusMessage: string }
+  ): Promise<boolean> {
+    if (!selectedCase || milestoneLockRef.current.isRunning()) return false;
+    const targetCaseId = selectedCase.id;
     setError(null);
     setStatusMessage(null);
+    setSubmittingMilestone(true);
     try {
-      const updated = await appendMilestone(selectedCase.id, {
-        event_type: milestoneType,
-        title: milestoneTitle.trim(),
-        notes: milestoneNotes.trim() || null,
-        external_reference_id: milestoneRef.trim() || null,
-        linked_evidence_ids: milestoneEvidenceIds.length > 0 ? milestoneEvidenceIds : null,
+      const result = await milestoneLockRef.current.run(async () => {
+        const updated = await appendMilestone(targetCaseId, payload);
+        replaceCaseInList(updated);
+        if (afterSave) {
+          setStatusMessage(afterSave.statusMessage);
+          navigateTo(afterSave.view, updated.id, afterSave.sectionId);
+        } else {
+          setStatusMessage("Timeline event appended.");
+        }
+        return true;
       });
-      replaceCaseInList(updated);
-      setMilestoneTitle("");
-      setMilestoneRef("");
-      setMilestoneNotes("");
-      setMilestoneEvidenceIds([]);
-      setStatusMessage("Timeline event appended.");
+      return result.executed ? result.value : false;
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to add timeline milestone");
+      return false;
+    } finally {
+      setSubmittingMilestone(false);
     }
-  }
-
-  function toggleMilestoneEvidence(evidenceId: string) {
-    setMilestoneEvidenceIds((prev) =>
-      prev.includes(evidenceId) ? prev.filter((id) => id !== evidenceId) : [...prev, evidenceId]
-    );
   }
 
   async function handleDeleteCase(caseId: string) {
@@ -518,15 +698,26 @@ function App() {
   }
 
   function navigateTo(nextView: AppView, nextCaseId: string | null, nextSectionId: string) {
-    if (
+    const changed =
       activeView !== nextView ||
       selectedCaseId !== nextCaseId ||
-      currentSectionId !== nextSectionId
-    ) {
+      currentSectionId !== nextSectionId;
+    if (changed) {
       setNavHistory((prev) => [
         ...prev,
         { view: activeView, caseId: selectedCaseId, sectionId: currentSectionId },
       ]);
+      if (typeof window !== "undefined") {
+        const nextSearch = buildLocationSearchForState({
+          view: nextView,
+          caseId: nextCaseId,
+        });
+        window.history.pushState(
+          { view: nextView, caseId: nextCaseId, sectionId: nextSectionId } satisfies NavigationEntry,
+          "",
+          `${window.location.pathname}${nextSearch}${window.location.hash}`
+        );
+      }
     }
     if (nextCaseId !== selectedCaseId || nextSectionId !== "evidence-checklist-section") {
       setHighlightMissingEvidence(false);
@@ -543,6 +734,17 @@ function App() {
         setActiveView("home");
         setCurrentSectionId("home-section");
         focusSection("home-section");
+        if (typeof window !== "undefined") {
+          const nextSearch = buildLocationSearchForState({
+            view: "home",
+            caseId: selectedCaseId,
+          });
+          window.history.replaceState(
+            { view: "home", caseId: selectedCaseId, sectionId: "home-section" } satisfies NavigationEntry,
+            "",
+            `${window.location.pathname}${nextSearch}${window.location.hash}`
+          );
+        }
         setStatusMessage("Returned to home overview.");
       } else {
         setStatusMessage("Already at the initial screen (no earlier navigation history).");
@@ -562,6 +764,17 @@ function App() {
     setActiveView(prev.view);
     setSelectedCaseId(prev.caseId);
     setCurrentSectionId(prev.sectionId);
+    if (typeof window !== "undefined") {
+      const nextSearch = buildLocationSearchForState({
+        view: prev.view,
+        caseId: prev.caseId,
+      });
+      window.history.replaceState(
+        prev,
+        "",
+        `${window.location.pathname}${nextSearch}${window.location.hash}`
+      );
+    }
     focusSection(prev.sectionId);
     setStatusMessage("Returned to previous screen.");
   }
@@ -975,44 +1188,52 @@ function App() {
   }
 
   async function executePendingSensitiveAction() {
-    if (!pendingSensitiveAction) return;
+    if (!pendingSensitiveAction || executingSensitiveRef.current) return;
     const action = pendingSensitiveAction;
-    setPendingSensitiveAction(null);
+    executingSensitiveRef.current = true;
+    setExecutingSensitiveAction(true);
 
-    if (action.type === "confirm_case_details") {
-      await handleConfirmCase();
-      return;
-    }
-
-    if (action.type === "delete_case") {
-      await handleDeleteCase(action.caseId);
-      return;
-    }
-
-    if (action.type === "delete_evidence") {
-      setError(null);
-      try {
-        const updated = await deleteEvidenceFile(action.caseId, action.evidence.id);
-        replaceCaseInList(updated);
-        setStatusMessage(`Deleted evidence file ${action.evidence.original_filename}.`);
-      } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : "Failed to delete evidence");
+    try {
+      if (action.type === "confirm_case_details") {
+        const targetCase = casesRef.current.find((c) => c.id === action.caseId) ?? selectedCase ?? undefined;
+        await handleConfirmCase(targetCase);
+        return;
       }
-      return;
-    }
 
-    if (action.type === "delete_recording") {
-      setError(null);
-      setStatusMessage(null);
-      try {
-        const res = await deleteVoiceRecording(action.caseId, action.recording.id);
-        replaceCaseInList(res.case);
-        setStatusMessage(
-          `Deleted Recording #${action.recording.recording_order} from ${action.caseCode}.`
-        );
-      } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : "Failed to delete recording");
+      if (action.type === "delete_case") {
+        await handleDeleteCase(action.caseId);
+        return;
       }
+
+      if (action.type === "delete_evidence") {
+        setError(null);
+        try {
+          const updated = await deleteEvidenceFile(action.caseId, action.evidence.id);
+          replaceCaseInList(updated);
+          setStatusMessage(`Deleted evidence file ${action.evidence.original_filename}.`);
+        } catch (err: unknown) {
+          setError(err instanceof Error ? err.message : "Failed to delete evidence");
+        }
+        return;
+      }
+
+      if (action.type === "delete_recording") {
+        setError(null);
+        setStatusMessage(null);
+        try {
+          const res = await deleteVoiceRecording(action.caseId, action.recording.id);
+          replaceCaseInList(res.case);
+          setStatusMessage(
+            `Deleted Recording #${action.recording.recording_order} from ${action.caseCode}.`
+          );
+        } catch (err: unknown) {
+          setError(err instanceof Error ? err.message : "Failed to delete recording");
+        }
+      }
+    } finally {
+      executingSensitiveRef.current = false;
+      setExecutingSensitiveAction(false);
+      setPendingSensitiveAction(null);
     }
   }
 
@@ -1129,14 +1350,15 @@ function App() {
               </div>
               <div className="space-y-1.5 text-xs">
                 {[
-                  { view: "recorder" as const, label: "1. Voice Statement", section: "voice-recorder-section", requiresCase: false },
-                  { view: "clarification" as const, label: "2. Guided Questions", section: "clarification-section", requiresCase: true },
-                  { view: "review" as const, label: "3. Review & Confirm", section: "case-review-section", requiresCase: true },
-                  { view: "evidence" as const, label: "4. Evidence Wallet", section: "evidence-checklist-section", requiresCase: true },
-                  { view: "details" as const, label: "5. Routing & Timeline", section: "case-timeline-section", requiresCase: true },
+                  { view: "recorder" as const, label: "1. Voice Statement", section: "voice-recorder-section", requiresCase: false, aliases: ["recorder"] },
+                  { view: "clarification" as const, label: "2. Guided Questions", section: "clarification-section", requiresCase: true, aliases: ["clarification"] },
+                  { view: "review" as const, label: "3. Review & Confirm", section: "case-review-section", requiresCase: true, aliases: ["review"] },
+                  { view: "evidence" as const, label: "4. Evidence Wallet", section: "evidence-checklist-section", requiresCase: true, aliases: ["evidence"] },
+                  { view: "routing" as const, label: "5. Routing & Submit", section: "routing-section", requiresCase: true, aliases: ["routing", "submit_external"] },
+                  { view: "details" as const, label: "6. Progress & Outcome", section: "case-timeline-section", requiresCase: true, aliases: ["details", "record_outcome"] },
                 ].map((step) => {
                   const disabled = step.requiresCase && !selectedCase;
-                  const active = activeView === step.view;
+                  const active = (step.aliases as readonly string[]).includes(activeView);
                   return (
                     <button
                       key={step.view}
@@ -1205,14 +1427,15 @@ function App() {
             {!isTopLevelTab && (
               <div className="lg:hidden flex items-center gap-1.5 overflow-x-auto pb-1">
                 {[
-                  { view: "recorder" as const, label: "Record", section: "voice-recorder-section", requiresCase: false },
-                  { view: "clarification" as const, label: "Clarify", section: "clarification-section", requiresCase: true },
-                  { view: "review" as const, label: "Review", section: "case-review-section", requiresCase: true },
-                  { view: "evidence" as const, label: "Evidence", section: "evidence-checklist-section", requiresCase: true },
-                  { view: "details" as const, label: "Timeline", section: "case-timeline-section", requiresCase: true },
+                  { view: "recorder" as const, label: "Record", section: "voice-recorder-section", requiresCase: false, aliases: ["recorder"] },
+                  { view: "clarification" as const, label: "Clarify", section: "clarification-section", requiresCase: true, aliases: ["clarification"] },
+                  { view: "review" as const, label: "Review", section: "case-review-section", requiresCase: true, aliases: ["review"] },
+                  { view: "evidence" as const, label: "Evidence", section: "evidence-checklist-section", requiresCase: true, aliases: ["evidence"] },
+                  { view: "routing" as const, label: "Routing", section: "routing-section", requiresCase: true, aliases: ["routing", "submit_external"] },
+                  { view: "details" as const, label: "Timeline", section: "case-timeline-section", requiresCase: true, aliases: ["details", "record_outcome"] },
                 ].map((step) => {
                   const disabled = step.requiresCase && !selectedCase;
-                  const active = activeView === step.view;
+                  const active = (step.aliases as readonly string[]).includes(activeView);
                   return (
                     <button
                       key={step.view}
@@ -1264,7 +1487,14 @@ function App() {
                   navigateTo("recorder", null, "voice-recorder-section");
                 }}
                 onOpenMyCases={() => navigateTo("cases", selectedCase?.id ?? null, "cases-list-section")}
-                onOpenCase={(caseId) => navigateTo("review", caseId, "case-review-section")}
+                onOpenCase={(caseId) => {
+                  const target = cases.find((c) => c.id === caseId);
+                  if (target && isPostSubmissionActiveStatus(target.status)) {
+                    navigateTo("details", caseId, "case-timeline-section");
+                  } else {
+                    navigateTo("review", caseId, "case-review-section");
+                  }
+                }}
                 onRetryLoad={loadInitialData}
               />
             )}
@@ -1292,7 +1522,14 @@ function App() {
                 newDescription={newDescription}
                 setNewDescription={setNewDescription}
                 onCreateDraft={handleCreateDraft}
-                onSelectCase={(caseId) => navigateTo("review", caseId, "case-review-section")}
+                onSelectCase={(caseId) => {
+                  const target = cases.find((c) => c.id === caseId);
+                  if (target && isPostSubmissionActiveStatus(target.status)) {
+                    navigateTo("details", caseId, "case-timeline-section");
+                  } else {
+                    navigateTo("review", caseId, "case-review-section");
+                  }
+                }}
                 onStartVoiceComplaint={() => {
                   setTopicPrompt(null);
                   navigateTo("recorder", null, "voice-recorder-section");
@@ -1343,11 +1580,18 @@ function App() {
                     ? () => navigateTo("clarification", selectedCase.id, "clarification-section")
                     : undefined
                 }
-                onProceedToReview={
-                  selectedCase
-                    ? () => navigateTo("review", selectedCase.id, "case-review-section")
-                    : undefined
-                }
+                onProceedToReview={(updatedCase) => {
+                  const targetCase = updatedCase ?? selectedCase;
+                  if (!targetCase) return;
+                  navigateTo("review", targetCase.id, "case-review-section");
+                  const latestDraft =
+                    updatedCase?.extraction_drafts?.[updatedCase.extraction_drafts.length - 1];
+                  if (updatedCase && latestDraft?.extraction_status === "completed") {
+                    setStatusMessage(
+                      `Extracted case details for ${updatedCase.case_code} via ${latestDraft.llm_model ?? "gemini-3.6-flash"}. Review and confirm below.`
+                    );
+                  }
+                }}
               />
             )}
 
@@ -1406,18 +1650,23 @@ function App() {
                   setDismissedConflicts((prev) => ({ ...prev, [key]: true }))
                 }
                 onApplyConflict={handleApplyConflictResolution}
+                micCoordinator={micCoordinator}
+                activeMicOwner={activeMicOwner}
+                onSaveMissingDetail={handleSaveMissingDetail}
                 confirmNote={confirmNote}
                 setConfirmNote={setConfirmNote}
                 amendReason={amendReason}
                 setAmendReason={setAmendReason}
                 onSaveDraft={handleSaveDraft}
-                onRequestConfirmCase={() =>
+                isConfirmingCase={confirmingCase || executingSensitiveAction}
+                onRequestConfirmCase={() => {
+                  if (confirmingCase || executingSensitiveRef.current) return;
                   setPendingSensitiveAction({
                     type: "confirm_case_details",
                     caseId: selectedCase.id,
                     caseCode: selectedCase.case_code,
-                  })
-                }
+                  });
+                }}
                 onAmendConfirmed={handleAmendConfirmed}
                 onRequestDeleteCase={() =>
                   setPendingSensitiveAction({
@@ -1434,6 +1683,9 @@ function App() {
                 }
                 onOpenEvidence={() =>
                   navigateTo("evidence", selectedCase.id, "evidence-checklist-section")
+                }
+                onOpenRouting={() =>
+                  navigateTo("routing", selectedCase.id, "routing-section")
                 }
               />
             )}
@@ -1457,8 +1709,46 @@ function App() {
                     evidence: item,
                   })
                 }
+                onOpenRouting={() => navigateTo("routing", selectedCase.id, "routing-section")}
                 onOpenTimeline={() =>
                   navigateTo("details", selectedCase.id, "case-timeline-section")
+                }
+              />
+            )}
+
+            {activeView === "routing" && selectedCase && (
+              <RoutingNextStepsView
+                selectedCase={selectedCase}
+                onStartRecordSubmission={(channelId) => {
+                  setSubmissionChannelHint(channelId ?? null);
+                  navigateTo("submit_external", selectedCase.id, "record-submission-section");
+                }}
+                onOpenEvidence={() =>
+                  navigateTo("evidence", selectedCase.id, "evidence-checklist-section")
+                }
+                onOpenTimeline={() =>
+                  navigateTo("details", selectedCase.id, "case-timeline-section")
+                }
+              />
+            )}
+
+            {activeView === "submit_external" && selectedCase && (
+              <RecordSubmissionView
+                selectedCase={selectedCase}
+                initialChannelId={submissionChannelHint}
+                submitting={submittingMilestone}
+                onSaveSubmission={(payload) =>
+                  handleAppendMilestonePayload(payload, {
+                    view: "details",
+                    sectionId: "case-timeline-section",
+                    statusMessage: `External submission recorded on ${selectedCase.case_code} (worker-reported ledger entry).`,
+                  })
+                }
+                onCancelToRouting={() =>
+                  navigateTo("routing", selectedCase.id, "routing-section")
+                }
+                onManageEvidence={() =>
+                  navigateTo("evidence", selectedCase.id, "evidence-checklist-section")
                 }
               />
             )}
@@ -1466,21 +1756,42 @@ function App() {
             {activeView === "details" && selectedCase && (
               <CaseDetailsTimelineView
                 selectedCase={selectedCase}
-                milestoneType={milestoneType}
-                setMilestoneType={setMilestoneType}
-                milestoneTitle={milestoneTitle}
-                setMilestoneTitle={setMilestoneTitle}
-                milestoneRef={milestoneRef}
-                setMilestoneRef={setMilestoneRef}
-                milestoneNotes={milestoneNotes}
-                setMilestoneNotes={setMilestoneNotes}
-                milestoneEvidenceIds={milestoneEvidenceIds}
-                onToggleMilestoneEvidence={toggleMilestoneEvidence}
-                onAppendMilestone={handleAppendMilestone}
+                submittingMilestone={submittingMilestone}
+                onAppendMilestonePayload={(payload) => handleAppendMilestonePayload(payload)}
+                onOpenRouting={() =>
+                  navigateTo("routing", selectedCase.id, "routing-section")
+                }
+                onOpenRecordSubmission={() => {
+                  setSubmissionChannelHint(null);
+                  navigateTo("submit_external", selectedCase.id, "record-submission-section");
+                }}
+                onOpenRecordOutcome={() =>
+                  navigateTo("record_outcome", selectedCase.id, "record-outcome-section")
+                }
                 onOpenEvidence={() =>
                   navigateTo("evidence", selectedCase.id, "evidence-checklist-section")
                 }
                 onOpenReview={() => navigateTo("review", selectedCase.id, "case-review-section")}
+              />
+            )}
+
+            {activeView === "record_outcome" && selectedCase && (
+              <RecordOutcomeView
+                selectedCase={selectedCase}
+                submitting={submittingMilestone}
+                onSaveOutcome={(payload) =>
+                  handleAppendMilestonePayload(payload, {
+                    view: "details",
+                    sectionId: "case-timeline-section",
+                    statusMessage: `Worker outcome recorded on ${selectedCase.case_code}.`,
+                  })
+                }
+                onCancelToTimeline={() =>
+                  navigateTo("details", selectedCase.id, "case-timeline-section")
+                }
+                onManageEvidence={() =>
+                  navigateTo("evidence", selectedCase.id, "evidence-checklist-section")
+                }
               />
             )}
           </main>
@@ -1558,8 +1869,13 @@ function App() {
               }`
             : undefined
         }
+        confirmDisabled={executingSensitiveAction}
         confirmLabel={
-          pendingSensitiveAction?.type === "confirm_case_details"
+          executingSensitiveAction
+            ? pendingSensitiveAction?.type === "confirm_case_details"
+              ? "Confirming Case Details..."
+              : "Working..."
+            : pendingSensitiveAction?.type === "confirm_case_details"
             ? "Confirm Case Details Now"
             : pendingSensitiveAction?.type === "delete_case"
             ? "Delete Case Permanently"
@@ -1568,7 +1884,11 @@ function App() {
             : "Delete Recording Permanently"
         }
         onConfirm={() => void executePendingSensitiveAction()}
-        onCancel={() => setPendingSensitiveAction(null)}
+        onCancel={() => {
+          if (!executingSensitiveRef.current) {
+            setPendingSensitiveAction(null);
+          }
+        }}
       />
     </div>
   );

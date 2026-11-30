@@ -29,7 +29,7 @@ export function HelpView({
   onOpenPrivacyDisclosure,
 }: HelpViewProps) {
   return (
-    <div className="space-y-5">
+    <div id="help-section" tabIndex={-1} className="space-y-5 focus:outline-none">
       <div>
         <h2 className="text-2xl font-bold tracking-tight text-ink">Help &amp; Privacy</h2>
         <p className="text-sm text-ink-muted">

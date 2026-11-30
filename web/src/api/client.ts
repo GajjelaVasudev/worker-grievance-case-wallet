@@ -567,22 +567,41 @@ export async function submitClarificationAnswer(
   });
 }
 
+export type TimelineMilestoneType =
+  | "worker_reported_submission"
+  | "evidence_backed_submission"
+  | "platform_acknowledgement_reported"
+  | "platform_response_reported"
+  | "follow_up_reported"
+  | "escalation_reported"
+  | "outcome_reported"
+  | "closed"
+  | "note_added";
+
+export type GrievanceOutcomeType =
+  | "resolved"
+  | "partially_resolved"
+  | "rejected"
+  | "unresolved";
+
+export interface AppendMilestonePayload {
+  event_type: TimelineMilestoneType;
+  title: string;
+  notes: string | null;
+  external_reference_id: string | null;
+  routing_channel_id?: string | null;
+  channel_label?: string | null;
+  linked_evidence_ids: string[] | null;
+  occurred_at?: string | null;
+  outcome?: GrievanceOutcomeType | null;
+  amount_recovered_inr?: number | null;
+  remaining_dispute_inr?: number | null;
+  unresolved_summary?: string | null;
+}
+
 export async function appendMilestone(
   caseId: string,
-  payload: {
-    event_type:
-      | "worker_reported_submission"
-      | "evidence_backed_submission"
-      | "platform_acknowledgement_reported"
-      | "platform_response_reported"
-      | "escalation_reported"
-      | "closed"
-      | "note_added";
-    title: string;
-    notes: string | null;
-    external_reference_id: string | null;
-    linked_evidence_ids: string[] | null;
-  }
+  payload: AppendMilestonePayload
 ): Promise<GrievanceCase> {
   const data = await requestJson<{ case: GrievanceCase }>(`/api/cases/${caseId}/timeline`, {
     method: "POST",
