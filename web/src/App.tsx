@@ -55,27 +55,16 @@ import {
   summarizeMissingCaseInformation,
   summarizeMissingEvidence,
 } from "./voice/voiceWorkflowHelpers";
-
-type AppView =
-  | "home"
-  | "cases"
-  | "help"
-  | "recorder"
-  | "clarification"
-  | "review"
-  | "evidence"
-  | "details";
-
-const VIEW_TITLES: Record<AppView, string> = {
-  home: "Home",
-  cases: "My Cases",
-  help: "Help & Privacy",
-  recorder: "Record Grievance",
-  clarification: "Clarify Details",
-  review: "Case Review",
-  evidence: "Evidence Wallet",
-  details: "Details & Timeline",
-};
+import {
+  type AppView,
+  buildLocationSearchForState,
+  createSingleFlightLock,
+  type NavigationEntry,
+  parseNavigationFromLocationSearch,
+  resolveDefaultSectionForView,
+  shouldNavigateAfterConfirmation,
+  VIEW_TITLES,
+} from "./voice/workflowNavigation";
 
 function emptyDetails(platform: PlatformName): PaymentDiscrepancyDetails {
   return {
@@ -175,9 +164,22 @@ function App() {
   const clarificationRef = useRef<ClarificationPanelHandle | null>(null);
   const [activeMicOwner, setActiveMicOwner] = useState<MicOwner>("none");
   const [currentSectionId, setCurrentSectionId] = useState<string>("home-section");
-  const [navHistory, setNavHistory] = useState<
-    Array<{ view: AppView; caseId: string | null; sectionId: string }>
-  >([]);
+  const [navHistory, setNavHistory] = useState<NavigationEntry[]>([]);
+  const casesRef = useRef<GrievanceCase[]>([]);
+  casesRef.current = cases;
+  const activeViewRef = useRef<AppView>("home");
+  activeViewRef.current = activeView;
+  const selectedCaseIdRef = useRef<string | null>(null);
+  selectedCaseIdRef.current = selectedCaseId;
+  const currentSectionIdRef = useRef<string>("home-section");
+  currentSectionIdRef.current = currentSectionId;
+
+  const confirmLockRef = useRef(createSingleFlightLock());
+  const createDraftLockRef = useRef(createSingleFlightLock());
+  const ensureDraftPromiseRef = useRef<Promise<GrievanceCase> | null>(null);
+  const executingSensitiveRef = useRef(false);
+  const [confirmingCase, setConfirmingCase] = useState(false);
+  const [executingSensitiveAction, setExecutingSensitiveAction] = useState(false);
   const [repeatQuestionTrigger, setRepeatQuestionTrigger] = useState(0);
   const [autoStartRecorderToken, setAutoStartRecorderToken] = useState(0);
   const [autoStartClarifToken, setAutoStartClarifToken] = useState(0);
@@ -209,7 +211,7 @@ function App() {
   useEffect(() => {
     if (!pendingSensitiveAction) return;
     function onKeyDown(ev: KeyboardEvent) {
-      if (ev.key === "Escape") {
+      if (ev.key === "Escape" && !executingSensitiveRef.current) {
         setPendingSensitiveAction(null);
       }
     }
@@ -225,8 +227,32 @@ function App() {
         setHealth(healthData);
         setCapabilities(capData);
         setCases(caseList);
-        if (caseList.length > 0 && !selectedCaseId) {
-          setSelectedCaseId(caseList[0].id);
+
+        const search = typeof window !== "undefined" ? window.location.search : "";
+        const resolved = parseNavigationFromLocationSearch(search, caseList);
+        const targetView = search ? resolved.view : activeViewRef.current;
+        const targetCaseId = search
+          ? resolved.caseId
+          : selectedCaseIdRef.current && caseList.some((c) => c.id === selectedCaseIdRef.current)
+          ? selectedCaseIdRef.current
+          : resolved.caseId;
+        const targetSection = search
+          ? resolved.sectionId
+          : resolveDefaultSectionForView(targetView);
+
+        setActiveView(targetView);
+        setSelectedCaseId(targetCaseId);
+        setCurrentSectionId(targetSection);
+        if (typeof window !== "undefined") {
+          const nextSearch = buildLocationSearchForState({
+            view: targetView,
+            caseId: targetCaseId,
+          });
+          window.history.replaceState(
+            { view: targetView, caseId: targetCaseId, sectionId: targetSection } satisfies NavigationEntry,
+            "",
+            `${window.location.pathname}${nextSearch}${window.location.hash}`
+          );
         }
       })
       .catch((err: unknown) => {
@@ -237,10 +263,67 @@ function App() {
       .finally(() => {
         setCasesLoading(false);
       });
-  }, [selectedCaseId]);
+  }, []);
 
   useEffect(() => {
     loadInitialData();
+  }, [loadInitialData]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    function handlePopState(ev: PopStateEvent) {
+      const stateCandidate = ev.state as Partial<NavigationEntry> | null;
+      const fromUrl = parseNavigationFromLocationSearch(
+        window.location.search,
+        casesRef.current
+      );
+      const targetView: AppView = stateCandidate?.view ?? fromUrl.view;
+      const candidateCaseId =
+        stateCandidate && "caseId" in stateCandidate ? (stateCandidate.caseId ?? null) : fromUrl.caseId;
+      const resolvedCaseId =
+        candidateCaseId && casesRef.current.some((c) => c.id === candidateCaseId)
+          ? candidateCaseId
+          : fromUrl.caseId;
+      const targetSection =
+        stateCandidate?.sectionId ?? resolveDefaultSectionForView(targetView);
+
+      const unsavedClarification =
+        selectedCaseIdRef.current && resolvedCaseId !== selectedCaseIdRef.current
+          ? clarificationRef.current?.getUnsavedReason()
+          : null;
+      if (unsavedClarification) {
+        setError(`${unsavedClarification} Finish or discard it before leaving this case.`);
+        const currentSearch = buildLocationSearchForState({
+          view: activeViewRef.current,
+          caseId: selectedCaseIdRef.current,
+        });
+        window.history.pushState(
+          {
+            view: activeViewRef.current,
+            caseId: selectedCaseIdRef.current,
+            sectionId: currentSectionIdRef.current,
+          } satisfies NavigationEntry,
+          "",
+          `${window.location.pathname}${currentSearch}${window.location.hash}`
+        );
+        return;
+      }
+
+      if (
+        resolvedCaseId !== selectedCaseIdRef.current ||
+        targetSection !== "evidence-checklist-section"
+      ) {
+        setHighlightMissingEvidence(false);
+      }
+      setActiveView(targetView);
+      setSelectedCaseId(resolvedCaseId);
+      setCurrentSectionId(targetSection);
+      setNavHistory((prev) => (prev.length > 0 ? prev.slice(0, -1) : prev));
+      focusSection(targetSection);
+    }
+
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
   }, []);
 
   useEffect(() => {
@@ -272,7 +355,7 @@ function App() {
     setEditSupportResponse(active.support_response_summary ?? "");
     setEditDescription(active.issue_description ?? "");
     setDraftProvenance(selectedCase.field_provenance ?? {});
-  }, [selectedCase?.id, selectedCase?.updated_at]);
+  }, [selectedCase?.id, selectedCase?.updated_at, selectedCase?.extraction_drafts?.length, selectedCase?.status]);
 
   function replaceCaseInList(updated: GrievanceCase) {
     setCases((prev) => {
@@ -306,7 +389,10 @@ function App() {
 
   async function handleEnsureVoiceDraftCase(): Promise<GrievanceCase> {
     if (selectedCase) return selectedCase;
-    const created = await createPaymentCase({
+    if (ensureDraftPromiseRef.current) {
+      return ensureDraftPromiseRef.current;
+    }
+    const pending = createPaymentCase({
       platform: "other",
       jurisdiction_state: null,
       summary_title: topicPrompt,
@@ -314,41 +400,66 @@ function App() {
         ...emptyDetails("other"),
         platform: null,
       },
-    });
-    setTopicPrompt(null);
-    replaceCaseInList(created);
-    return created;
+    })
+      .then((created) => {
+        setTopicPrompt(null);
+        replaceCaseInList(created);
+        if (typeof window !== "undefined") {
+          const nextSearch = buildLocationSearchForState({
+            view: activeViewRef.current,
+            caseId: created.id,
+          });
+          window.history.replaceState(
+            {
+              view: activeViewRef.current,
+              caseId: created.id,
+              sectionId: currentSectionIdRef.current,
+            } satisfies NavigationEntry,
+            "",
+            `${window.location.pathname}${nextSearch}${window.location.hash}`
+          );
+        }
+        return created;
+      })
+      .finally(() => {
+        ensureDraftPromiseRef.current = null;
+      });
+    ensureDraftPromiseRef.current = pending;
+    return pending;
   }
 
   async function handleCreateDraft(e: FormEvent) {
     e.preventDefault();
+    if (createDraftLockRef.current.isRunning()) return;
     setError(null);
     setStatusMessage(null);
     try {
-      const created = await createPaymentCase({
-        platform: newPlatform,
-        jurisdiction_state: null,
-        summary_title: newTitle.trim() || null,
-        details: {
-          ...emptyDetails(newPlatform),
-          work_city: newCity.trim() || null,
-          payout_cycle_raw: newCycleRaw.trim() || null,
-          incentive_scheme_name: newScheme.trim() || null,
-          expected_amount_inr: toNullableNumber(newExpected),
-          received_amount_inr: toNullableNumber(newReceived),
-          issue_description: newDescription.trim() || null,
-        },
+      await createDraftLockRef.current.run(async () => {
+        const created = await createPaymentCase({
+          platform: newPlatform,
+          jurisdiction_state: null,
+          summary_title: newTitle.trim() || null,
+          details: {
+            ...emptyDetails(newPlatform),
+            work_city: newCity.trim() || null,
+            payout_cycle_raw: newCycleRaw.trim() || null,
+            incentive_scheme_name: newScheme.trim() || null,
+            expected_amount_inr: toNullableNumber(newExpected),
+            received_amount_inr: toNullableNumber(newReceived),
+            issue_description: newDescription.trim() || null,
+          },
+        });
+        replaceCaseInList(created);
+        setNewTitle("");
+        setNewCity("");
+        setNewCycleRaw("");
+        setNewExpected("");
+        setNewReceived("");
+        setNewScheme("");
+        setNewDescription("");
+        setStatusMessage(`Created draft ${created.case_code}. Review and confirm to lock facts.`);
+        navigateTo("review", created.id, "case-review-section");
       });
-      replaceCaseInList(created);
-      setNewTitle("");
-      setNewCity("");
-      setNewCycleRaw("");
-      setNewExpected("");
-      setNewReceived("");
-      setNewScheme("");
-      setNewDescription("");
-      setStatusMessage(`Created draft ${created.case_code}. Review and confirm to lock facts.`);
-      navigateTo("review", created.id, "case-review-section");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to create draft case");
     }
@@ -400,24 +511,46 @@ function App() {
     }
   }
 
-  async function handleConfirmCase() {
-    if (!selectedCase) return;
+  async function handleConfirmCase(overrideCase?: GrievanceCase): Promise<boolean> {
+    const targetCase = overrideCase ?? selectedCase;
+    if (!targetCase || confirmLockRef.current.isRunning()) return false;
     setError(null);
     setStatusMessage(null);
+    setConfirmingCase(true);
     try {
-      const confirmed = await confirmCase(selectedCase.id, {
-        confirm: true,
-        platform: editPlatform,
-        jurisdiction_state: editJurisdiction.trim() || null,
-        summary_title: editTitle.trim() || null,
-        details: buildEditedDetails(),
-        worker_confirmation_note: confirmNote.trim() || null,
+      const result = await confirmLockRef.current.run(async () => {
+        const confirmed = await confirmCase(targetCase.id, {
+          confirm: true,
+          platform: editPlatform,
+          jurisdiction_state: editJurisdiction.trim() || null,
+          summary_title: editTitle.trim() || null,
+          details: buildEditedDetails(),
+          worker_confirmation_note: confirmNote.trim() || null,
+        });
+        replaceCaseInList(confirmed);
+        const navDecision = shouldNavigateAfterConfirmation({
+          confirmedCase: confirmed,
+          expectedCaseId: targetCase.id,
+        });
+        if (!navDecision.navigate) {
+          setError(
+            "Case confirmation did not return a confirmed case status. Review details and try again."
+          );
+          return false;
+        }
+        setConfirmNote("");
+        setStatusMessage(
+          `Case ${confirmed.case_code} confirmed locally by worker. Upload supporting proof below.`
+        );
+        navigateTo(navDecision.targetView, confirmed.id, navDecision.sectionId);
+        return true;
       });
-      replaceCaseInList(confirmed);
-      setConfirmNote("");
-      setStatusMessage(`Case ${confirmed.case_code} confirmed locally by worker.`);
+      return result.executed ? result.value : false;
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to confirm case");
+      return false;
+    } finally {
+      setConfirmingCase(false);
     }
   }
 
@@ -518,15 +651,26 @@ function App() {
   }
 
   function navigateTo(nextView: AppView, nextCaseId: string | null, nextSectionId: string) {
-    if (
+    const changed =
       activeView !== nextView ||
       selectedCaseId !== nextCaseId ||
-      currentSectionId !== nextSectionId
-    ) {
+      currentSectionId !== nextSectionId;
+    if (changed) {
       setNavHistory((prev) => [
         ...prev,
         { view: activeView, caseId: selectedCaseId, sectionId: currentSectionId },
       ]);
+      if (typeof window !== "undefined") {
+        const nextSearch = buildLocationSearchForState({
+          view: nextView,
+          caseId: nextCaseId,
+        });
+        window.history.pushState(
+          { view: nextView, caseId: nextCaseId, sectionId: nextSectionId } satisfies NavigationEntry,
+          "",
+          `${window.location.pathname}${nextSearch}${window.location.hash}`
+        );
+      }
     }
     if (nextCaseId !== selectedCaseId || nextSectionId !== "evidence-checklist-section") {
       setHighlightMissingEvidence(false);
@@ -543,6 +687,17 @@ function App() {
         setActiveView("home");
         setCurrentSectionId("home-section");
         focusSection("home-section");
+        if (typeof window !== "undefined") {
+          const nextSearch = buildLocationSearchForState({
+            view: "home",
+            caseId: selectedCaseId,
+          });
+          window.history.replaceState(
+            { view: "home", caseId: selectedCaseId, sectionId: "home-section" } satisfies NavigationEntry,
+            "",
+            `${window.location.pathname}${nextSearch}${window.location.hash}`
+          );
+        }
         setStatusMessage("Returned to home overview.");
       } else {
         setStatusMessage("Already at the initial screen (no earlier navigation history).");
@@ -562,6 +717,17 @@ function App() {
     setActiveView(prev.view);
     setSelectedCaseId(prev.caseId);
     setCurrentSectionId(prev.sectionId);
+    if (typeof window !== "undefined") {
+      const nextSearch = buildLocationSearchForState({
+        view: prev.view,
+        caseId: prev.caseId,
+      });
+      window.history.replaceState(
+        prev,
+        "",
+        `${window.location.pathname}${nextSearch}${window.location.hash}`
+      );
+    }
     focusSection(prev.sectionId);
     setStatusMessage("Returned to previous screen.");
   }
@@ -975,44 +1141,52 @@ function App() {
   }
 
   async function executePendingSensitiveAction() {
-    if (!pendingSensitiveAction) return;
+    if (!pendingSensitiveAction || executingSensitiveRef.current) return;
     const action = pendingSensitiveAction;
-    setPendingSensitiveAction(null);
+    executingSensitiveRef.current = true;
+    setExecutingSensitiveAction(true);
 
-    if (action.type === "confirm_case_details") {
-      await handleConfirmCase();
-      return;
-    }
-
-    if (action.type === "delete_case") {
-      await handleDeleteCase(action.caseId);
-      return;
-    }
-
-    if (action.type === "delete_evidence") {
-      setError(null);
-      try {
-        const updated = await deleteEvidenceFile(action.caseId, action.evidence.id);
-        replaceCaseInList(updated);
-        setStatusMessage(`Deleted evidence file ${action.evidence.original_filename}.`);
-      } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : "Failed to delete evidence");
+    try {
+      if (action.type === "confirm_case_details") {
+        const targetCase = casesRef.current.find((c) => c.id === action.caseId) ?? selectedCase ?? undefined;
+        await handleConfirmCase(targetCase);
+        return;
       }
-      return;
-    }
 
-    if (action.type === "delete_recording") {
-      setError(null);
-      setStatusMessage(null);
-      try {
-        const res = await deleteVoiceRecording(action.caseId, action.recording.id);
-        replaceCaseInList(res.case);
-        setStatusMessage(
-          `Deleted Recording #${action.recording.recording_order} from ${action.caseCode}.`
-        );
-      } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : "Failed to delete recording");
+      if (action.type === "delete_case") {
+        await handleDeleteCase(action.caseId);
+        return;
       }
+
+      if (action.type === "delete_evidence") {
+        setError(null);
+        try {
+          const updated = await deleteEvidenceFile(action.caseId, action.evidence.id);
+          replaceCaseInList(updated);
+          setStatusMessage(`Deleted evidence file ${action.evidence.original_filename}.`);
+        } catch (err: unknown) {
+          setError(err instanceof Error ? err.message : "Failed to delete evidence");
+        }
+        return;
+      }
+
+      if (action.type === "delete_recording") {
+        setError(null);
+        setStatusMessage(null);
+        try {
+          const res = await deleteVoiceRecording(action.caseId, action.recording.id);
+          replaceCaseInList(res.case);
+          setStatusMessage(
+            `Deleted Recording #${action.recording.recording_order} from ${action.caseCode}.`
+          );
+        } catch (err: unknown) {
+          setError(err instanceof Error ? err.message : "Failed to delete recording");
+        }
+      }
+    } finally {
+      executingSensitiveRef.current = false;
+      setExecutingSensitiveAction(false);
+      setPendingSensitiveAction(null);
     }
   }
 
@@ -1343,11 +1517,18 @@ function App() {
                     ? () => navigateTo("clarification", selectedCase.id, "clarification-section")
                     : undefined
                 }
-                onProceedToReview={
-                  selectedCase
-                    ? () => navigateTo("review", selectedCase.id, "case-review-section")
-                    : undefined
-                }
+                onProceedToReview={(updatedCase) => {
+                  const targetCase = updatedCase ?? selectedCase;
+                  if (!targetCase) return;
+                  navigateTo("review", targetCase.id, "case-review-section");
+                  const latestDraft =
+                    updatedCase?.extraction_drafts?.[updatedCase.extraction_drafts.length - 1];
+                  if (updatedCase && latestDraft?.extraction_status === "completed") {
+                    setStatusMessage(
+                      `Extracted case details for ${updatedCase.case_code} via ${latestDraft.llm_model ?? "gemini-3.6-flash"}. Review and confirm below.`
+                    );
+                  }
+                }}
               />
             )}
 
@@ -1411,13 +1592,15 @@ function App() {
                 amendReason={amendReason}
                 setAmendReason={setAmendReason}
                 onSaveDraft={handleSaveDraft}
-                onRequestConfirmCase={() =>
+                isConfirmingCase={confirmingCase || executingSensitiveAction}
+                onRequestConfirmCase={() => {
+                  if (confirmingCase || executingSensitiveRef.current) return;
                   setPendingSensitiveAction({
                     type: "confirm_case_details",
                     caseId: selectedCase.id,
                     caseCode: selectedCase.case_code,
-                  })
-                }
+                  });
+                }}
                 onAmendConfirmed={handleAmendConfirmed}
                 onRequestDeleteCase={() =>
                   setPendingSensitiveAction({
@@ -1558,8 +1741,13 @@ function App() {
               }`
             : undefined
         }
+        confirmDisabled={executingSensitiveAction}
         confirmLabel={
-          pendingSensitiveAction?.type === "confirm_case_details"
+          executingSensitiveAction
+            ? pendingSensitiveAction?.type === "confirm_case_details"
+              ? "Confirming Case Details..."
+              : "Working..."
+            : pendingSensitiveAction?.type === "confirm_case_details"
             ? "Confirm Case Details Now"
             : pendingSensitiveAction?.type === "delete_case"
             ? "Delete Case Permanently"
@@ -1568,7 +1756,11 @@ function App() {
             : "Delete Recording Permanently"
         }
         onConfirm={() => void executePendingSensitiveAction()}
-        onCancel={() => setPendingSensitiveAction(null)}
+        onCancel={() => {
+          if (!executingSensitiveRef.current) {
+            setPendingSensitiveAction(null);
+          }
+        }}
       />
     </div>
   );

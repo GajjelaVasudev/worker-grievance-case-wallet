@@ -59,6 +59,7 @@ interface CaseReviewViewProps {
   setAmendReason: (v: string) => void;
   onSaveDraft: () => void;
   onRequestConfirmCase: () => void;
+  isConfirmingCase?: boolean;
   onAmendConfirmed: () => void;
   onRequestDeleteCase: () => void;
   onOpenRecorder: () => void;
@@ -110,6 +111,7 @@ export function CaseReviewView({
   setAmendReason,
   onSaveDraft,
   onRequestConfirmCase,
+  isConfirmingCase = false,
   onAmendConfirmed,
   onRequestDeleteCase,
   onOpenRecorder,
@@ -641,10 +643,11 @@ export function CaseReviewView({
             <div className="flex flex-col sm:flex-row gap-2.5">
               <button
                 type="button"
+                disabled={isConfirmingCase}
                 onClick={onRequestConfirmCase}
-                className="flex-1 min-h-[50px] rounded-full bg-ink hover:bg-ink/90 px-5 py-3 text-sm font-semibold text-white shadow-lilac-sm"
+                className="flex-1 min-h-[50px] rounded-full bg-ink hover:bg-ink/90 disabled:bg-surface-dim px-5 py-3 text-sm font-semibold text-white shadow-lilac-sm"
               >
-                Confirm Case Details
+                {isConfirmingCase ? "Confirming Case..." : "Confirm Case Details"}
               </button>
               <button
                 type="button"

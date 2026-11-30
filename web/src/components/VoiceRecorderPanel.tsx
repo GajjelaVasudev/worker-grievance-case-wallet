@@ -23,6 +23,10 @@ import {
 } from "../voice/recordingHelpers";
 import type { MicCoordinator, MicOwner } from "../voice/micCoordinator";
 import { formatVoiceErrorMessage } from "../voice/voiceErrors";
+import {
+  createSingleFlightLock,
+  shouldNavigateAfterExtraction,
+} from "../voice/workflowNavigation";
 import { LockIcon, MicIcon, StopCircleIcon, TrashIcon, UploadIcon } from "./ui/Icons";
 import { LilacCard, NoticeBanner, StatusPill } from "./ui/LilacPrimitives";
 
@@ -52,7 +56,7 @@ interface VoiceRecorderPanelProps {
   onClearGlobalMessages?: () => void;
   onRequestDeleteRecording?: (rec: VoiceRecording) => void;
   onProceedToClarification?: () => void;
-  onProceedToReview?: () => void;
+  onProceedToReview?: (updatedCase?: GrievanceCase) => void;
 }
 
 const LANGUAGE_OPTIONS: Array<{ value: string; label: string }> = [
@@ -157,6 +161,7 @@ export const VoiceRecorderPanel = forwardRef<VoiceRecorderPanelHandle, VoiceReco
   const timerRef = useRef<number | null>(null);
   const startedAtRef = useRef<number>(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const extractSingleFlightRef = useRef(createSingleFlightLock());
 
   const recordings: VoiceRecording[] = [...(selectedCase?.voice_recordings ?? [])].sort(
     (a, b) => a.recording_order - b.recording_order
@@ -564,7 +569,9 @@ export const VoiceRecorderPanel = forwardRef<VoiceRecorderPanelHandle, VoiceReco
     rec: VoiceRecording,
     selectedLayer: "worker_edited_transcript" | "raw_transcript"
   ) {
-    if (!selectedCase || extractingIds[rec.id]) return;
+    if (!selectedCase || extractingIds[rec.id] || extractSingleFlightRef.current.isRunning()) {
+      return;
+    }
     onClearGlobalMessages?.();
     setVoiceError(null);
     setVoiceStatus(null);
@@ -590,30 +597,49 @@ export const VoiceRecorderPanel = forwardRef<VoiceRecorderPanelHandle, VoiceReco
       return;
     }
 
+    const targetCaseId = selectedCase.id;
     setExtractingIds((prev) => ({ ...prev, [rec.id]: true }));
     try {
-      const res = await extractVoiceCaseDraft(selectedCase.id, rec.id, {
-        consent_granted: true,
-        transcript_approved_by_worker: true,
-        transcript_layer: selectedLayer,
-      });
-      onCaseUpdated(res.case);
-      if (res.draft.extraction_status === "key_not_set") {
-        setRecordingErrors((prev) => ({
-          ...prev,
-          [rec.id]:
-            res.draft.error_message ||
-            "Gemini API key is not configured. Complete or edit fields manually in the review panel below.",
-        }));
-      } else {
+      await extractSingleFlightRef.current.run(async () => {
+        const res = await extractVoiceCaseDraft(targetCaseId, rec.id, {
+          consent_granted: true,
+          transcript_approved_by_worker: true,
+          transcript_layer: selectedLayer,
+        });
+        onCaseUpdated(res.case);
+        if (res.draft.extraction_status === "key_not_set") {
+          setRecordingErrors((prev) => ({
+            ...prev,
+            [rec.id]:
+              res.draft.error_message ||
+              "Gemini API key is not configured. Complete or edit fields manually in the review panel below.",
+          }));
+          return;
+        }
+
+        const navDecision = shouldNavigateAfterExtraction({
+          response: res,
+          expectedCaseId: targetCaseId,
+        });
+        if (!navDecision.navigate) {
+          setRecordingErrors((prev) => ({
+            ...prev,
+            [rec.id]:
+              res.draft.error_message ||
+              "Gemini extraction did not return a saved completed draft. Review or edit details manually.",
+          }));
+          return;
+        }
+
         const groundedCount = Object.keys(res.draft.field_provenance ?? {}).length;
         const rejectedCount = Object.keys(res.draft.stripped_ungrounded_fields ?? {}).length;
         const conflictCount = Object.keys(res.draft.conflict_suggestions ?? {}).length;
         setVoiceStatus(
           `Extracted case draft from Recording #${rec.recording_order} via ${res.draft.llm_model ?? "gemini-3.6-flash"} ` +
-            `(Supported fields: ${groundedCount}, Rejected unsupported claims: ${rejectedCount}, Conflicts: ${conflictCount}). Review details below before confirming.`
+            `(Supported fields: ${groundedCount}, Rejected unsupported claims: ${rejectedCount}, Conflicts: ${conflictCount}).`
         );
-      }
+        onProceedToReview?.(res.case);
+      });
     } catch (err: unknown) {
       setRecordingErrors((prev) => ({
         ...prev,
@@ -887,7 +913,7 @@ export const VoiceRecorderPanel = forwardRef<VoiceRecorderPanelHandle, VoiceReco
               {onProceedToReview && (
                 <button
                   type="button"
-                  onClick={onProceedToReview}
+                  onClick={() => onProceedToReview()}
                   className="rounded-full bg-surface-low hover:bg-surface-container px-3.5 py-1.5 text-xs font-semibold text-ink"
                 >
                   Review Details &rarr;
