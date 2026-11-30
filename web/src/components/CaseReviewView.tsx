@@ -72,6 +72,7 @@ interface CaseReviewViewProps {
   onOpenRecorder: () => void;
   onOpenClarification: () => void;
   onOpenEvidence: () => void;
+  onOpenRouting?: () => void;
 }
 
 export function CaseReviewView({
@@ -127,6 +128,7 @@ export function CaseReviewView({
   onOpenRecorder,
   onOpenClarification,
   onOpenEvidence,
+  onOpenRouting,
 }: CaseReviewViewProps) {
   function editFieldWithProvenance(fieldName: string, setter: (v: string) => void, value: string) {
     setter(value);
@@ -719,6 +721,15 @@ export function CaseReviewView({
         >
           Manage Evidence Checklist &rarr;
         </button>
+        {onOpenRouting && (
+          <button
+            type="button"
+            onClick={onOpenRouting}
+            className="min-h-[42px] rounded-full bg-surface border border-surface-dim hover:bg-surface-low px-4 py-2 text-xs font-semibold text-ink"
+          >
+            Grievance Routing &amp; Timeline &rarr;
+          </button>
+        )}
       </div>
     </div>
   );

@@ -64,6 +64,16 @@ export function formatCaseStatusMeta(status: string): { label: string; tone: Pil
       return { label: "Response Reported", tone: "lilac" };
     case "escalation_reported":
       return { label: "Escalation Reported", tone: "lilac" };
+    case "follow_up_reported":
+      return { label: "Follow-Up Sent", tone: "lilac" };
+    case "resolved":
+      return { label: "Resolved (Worker-Recorded)", tone: "success" };
+    case "partially_resolved":
+      return { label: "Partially Resolved", tone: "lilac" };
+    case "rejected":
+      return { label: "Rejected by Platform", tone: "warning" };
+    case "unresolved":
+      return { label: "Unresolved · Open for Escalation", tone: "warning" };
     case "closed":
       return { label: "Closed", tone: "neutral" };
     default:

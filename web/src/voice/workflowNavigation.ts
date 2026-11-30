@@ -8,7 +8,10 @@ export type AppView =
   | "clarification"
   | "review"
   | "evidence"
-  | "details";
+  | "routing"
+  | "submit_external"
+  | "details"
+  | "record_outcome";
 
 export interface NavigationEntry {
   view: AppView;
@@ -24,14 +27,20 @@ export const VIEW_TITLES: Record<AppView, string> = {
   clarification: "Clarify Details",
   review: "Case Review",
   evidence: "Evidence Wallet",
-  details: "Details & Timeline",
+  routing: "Grievance Routing",
+  submit_external: "Record Submission",
+  details: "Progress Timeline",
+  record_outcome: "Record Outcome",
 };
 
 const CASE_REQUIRED_VIEWS: ReadonlySet<AppView> = new Set([
   "clarification",
   "review",
   "evidence",
+  "routing",
+  "submit_external",
   "details",
+  "record_outcome",
 ]);
 
 const VALID_APP_VIEWS: ReadonlySet<AppView> = new Set([
@@ -42,7 +51,10 @@ const VALID_APP_VIEWS: ReadonlySet<AppView> = new Set([
   "clarification",
   "review",
   "evidence",
+  "routing",
+  "submit_external",
   "details",
+  "record_outcome",
 ]);
 
 export function resolveDefaultSectionForView(view: AppView): string {
@@ -61,8 +73,14 @@ export function resolveDefaultSectionForView(view: AppView): string {
       return "case-review-section";
     case "evidence":
       return "evidence-checklist-section";
+    case "routing":
+      return "routing-section";
+    case "submit_external":
+      return "record-submission-section";
     case "details":
       return "case-timeline-section";
+    case "record_outcome":
+      return "record-outcome-section";
   }
 }
 

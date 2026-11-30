@@ -14,6 +14,7 @@ interface EvidenceWalletViewProps {
   setEvidenceFile: (file: File | null) => void;
   onUploadEvidence: (e: FormEvent) => Promise<void>;
   onRequestDeleteEvidence: (item: EvidenceItem) => void;
+  onOpenRouting?: () => void;
   onOpenTimeline: () => void;
 }
 
@@ -28,6 +29,7 @@ export function EvidenceWalletView({
   setEvidenceFile,
   onUploadEvidence,
   onRequestDeleteEvidence,
+  onOpenRouting,
   onOpenTimeline,
 }: EvidenceWalletViewProps) {
   const details = selectedCase.confirmed_details ?? selectedCase.draft_details;
@@ -285,13 +287,23 @@ export function EvidenceWalletView({
         </LilacCard>
       )}
 
-      <div>
+      <div className="flex flex-wrap gap-2.5">
+        {onOpenRouting && (
+          <button
+            type="button"
+            data-testid="evidence-open-routing-btn"
+            onClick={onOpenRouting}
+            className="min-h-[44px] rounded-full bg-ink hover:bg-ink/90 px-5 py-2 text-xs font-semibold text-white shadow-lilac-sm"
+          >
+            Next: Grievance Routing &amp; Submit &rarr;
+          </button>
+        )}
         <button
           type="button"
           onClick={onOpenTimeline}
           className="min-h-[42px] rounded-full bg-lilac-tint hover:bg-lilac-fixed px-4 py-2 text-xs font-semibold text-violet-label"
         >
-          View Routing &amp; Case Timeline &rarr;
+          View Progress Timeline &rarr;
         </button>
       </div>
     </div>

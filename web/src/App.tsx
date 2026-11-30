@@ -2,6 +2,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "re
 import {
   amendConfirmedCase,
   appendMilestone,
+  AppendMilestonePayload,
   CapabilitiesResponse,
   confirmCase,
   ConflictSuggestion,
@@ -30,6 +31,9 @@ import { EvidenceWalletView } from "./components/EvidenceWalletView";
 import { HelpView } from "./components/HelpView";
 import { HomeView } from "./components/HomeView";
 import { MyCasesView } from "./components/MyCasesView";
+import { RecordOutcomeView } from "./components/RecordOutcomeView";
+import { RecordSubmissionView } from "./components/RecordSubmissionView";
+import { RoutingNextStepsView } from "./components/RoutingNextStepsView";
 import { VoiceNavigationBar, type VoiceNavigationBarHandle } from "./components/VoiceNavigationBar";
 import { VoiceRecorderPanel, type VoiceRecorderPanelHandle } from "./components/VoiceRecorderPanel";
 import {
@@ -51,6 +55,7 @@ import {
   applyMissingDetailValueToPayload,
   parseOrderIdsInput,
 } from "./voice/fieldDictation";
+import { isPostSubmissionActiveStatus } from "./voice/postSubmissionHelpers";
 import { createMicCoordinator, type MicOwner } from "./voice/micCoordinator";
 import { normalizeSpeechCommand, type VoiceCommandDefinition } from "./voice/voiceCommands";
 import { deriveOnboardingScreenContext } from "./voice/voiceOnboarding";
@@ -147,20 +152,10 @@ function App() {
   const [evidenceNote, setEvidenceNote] = useState("");
   const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
 
-  // Timeline Milestone State
-  const [milestoneType, setMilestoneType] = useState<
-    | "worker_reported_submission"
-    | "evidence_backed_submission"
-    | "platform_acknowledgement_reported"
-    | "platform_response_reported"
-    | "escalation_reported"
-    | "closed"
-    | "note_added"
-  >("worker_reported_submission");
-  const [milestoneTitle, setMilestoneTitle] = useState("");
-  const [milestoneRef, setMilestoneRef] = useState("");
-  const [milestoneNotes, setMilestoneNotes] = useState("");
-  const [milestoneEvidenceIds, setMilestoneEvidenceIds] = useState<string[]>([]);
+  // Post-Submission Routing & Timeline Milestone State
+  const [submissionChannelHint, setSubmissionChannelHint] = useState<string | null>(null);
+  const milestoneLockRef = useRef(createSingleFlightLock());
+  const [submittingMilestone, setSubmittingMilestone] = useState(false);
 
   // Opt-In Voice Navigation, App Screen History, and Shared Microphone Coordinator
   const micCoordinator = useMemo(() => createMicCoordinator(), []);
@@ -332,7 +327,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    setMilestoneEvidenceIds([]);
+    setSubmissionChannelHint(null);
     setDismissedConflicts({});
   }, [selectedCase?.id]);
 
@@ -647,34 +642,34 @@ function App() {
     }
   }
 
-  async function handleAppendMilestone(e: FormEvent) {
-    e.preventDefault();
-    if (!selectedCase) return;
+  async function handleAppendMilestonePayload(
+    payload: AppendMilestonePayload,
+    afterSave?: { view: AppView; sectionId: string; statusMessage: string }
+  ): Promise<boolean> {
+    if (!selectedCase || milestoneLockRef.current.isRunning()) return false;
+    const targetCaseId = selectedCase.id;
     setError(null);
     setStatusMessage(null);
+    setSubmittingMilestone(true);
     try {
-      const updated = await appendMilestone(selectedCase.id, {
-        event_type: milestoneType,
-        title: milestoneTitle.trim(),
-        notes: milestoneNotes.trim() || null,
-        external_reference_id: milestoneRef.trim() || null,
-        linked_evidence_ids: milestoneEvidenceIds.length > 0 ? milestoneEvidenceIds : null,
+      const result = await milestoneLockRef.current.run(async () => {
+        const updated = await appendMilestone(targetCaseId, payload);
+        replaceCaseInList(updated);
+        if (afterSave) {
+          setStatusMessage(afterSave.statusMessage);
+          navigateTo(afterSave.view, updated.id, afterSave.sectionId);
+        } else {
+          setStatusMessage("Timeline event appended.");
+        }
+        return true;
       });
-      replaceCaseInList(updated);
-      setMilestoneTitle("");
-      setMilestoneRef("");
-      setMilestoneNotes("");
-      setMilestoneEvidenceIds([]);
-      setStatusMessage("Timeline event appended.");
+      return result.executed ? result.value : false;
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to add timeline milestone");
+      return false;
+    } finally {
+      setSubmittingMilestone(false);
     }
-  }
-
-  function toggleMilestoneEvidence(evidenceId: string) {
-    setMilestoneEvidenceIds((prev) =>
-      prev.includes(evidenceId) ? prev.filter((id) => id !== evidenceId) : [...prev, evidenceId]
-    );
   }
 
   async function handleDeleteCase(caseId: string) {
@@ -1355,14 +1350,15 @@ function App() {
               </div>
               <div className="space-y-1.5 text-xs">
                 {[
-                  { view: "recorder" as const, label: "1. Voice Statement", section: "voice-recorder-section", requiresCase: false },
-                  { view: "clarification" as const, label: "2. Guided Questions", section: "clarification-section", requiresCase: true },
-                  { view: "review" as const, label: "3. Review & Confirm", section: "case-review-section", requiresCase: true },
-                  { view: "evidence" as const, label: "4. Evidence Wallet", section: "evidence-checklist-section", requiresCase: true },
-                  { view: "details" as const, label: "5. Routing & Timeline", section: "case-timeline-section", requiresCase: true },
+                  { view: "recorder" as const, label: "1. Voice Statement", section: "voice-recorder-section", requiresCase: false, aliases: ["recorder"] },
+                  { view: "clarification" as const, label: "2. Guided Questions", section: "clarification-section", requiresCase: true, aliases: ["clarification"] },
+                  { view: "review" as const, label: "3. Review & Confirm", section: "case-review-section", requiresCase: true, aliases: ["review"] },
+                  { view: "evidence" as const, label: "4. Evidence Wallet", section: "evidence-checklist-section", requiresCase: true, aliases: ["evidence"] },
+                  { view: "routing" as const, label: "5. Routing & Submit", section: "routing-section", requiresCase: true, aliases: ["routing", "submit_external"] },
+                  { view: "details" as const, label: "6. Progress & Outcome", section: "case-timeline-section", requiresCase: true, aliases: ["details", "record_outcome"] },
                 ].map((step) => {
                   const disabled = step.requiresCase && !selectedCase;
-                  const active = activeView === step.view;
+                  const active = (step.aliases as readonly string[]).includes(activeView);
                   return (
                     <button
                       key={step.view}
@@ -1431,14 +1427,15 @@ function App() {
             {!isTopLevelTab && (
               <div className="lg:hidden flex items-center gap-1.5 overflow-x-auto pb-1">
                 {[
-                  { view: "recorder" as const, label: "Record", section: "voice-recorder-section", requiresCase: false },
-                  { view: "clarification" as const, label: "Clarify", section: "clarification-section", requiresCase: true },
-                  { view: "review" as const, label: "Review", section: "case-review-section", requiresCase: true },
-                  { view: "evidence" as const, label: "Evidence", section: "evidence-checklist-section", requiresCase: true },
-                  { view: "details" as const, label: "Timeline", section: "case-timeline-section", requiresCase: true },
+                  { view: "recorder" as const, label: "Record", section: "voice-recorder-section", requiresCase: false, aliases: ["recorder"] },
+                  { view: "clarification" as const, label: "Clarify", section: "clarification-section", requiresCase: true, aliases: ["clarification"] },
+                  { view: "review" as const, label: "Review", section: "case-review-section", requiresCase: true, aliases: ["review"] },
+                  { view: "evidence" as const, label: "Evidence", section: "evidence-checklist-section", requiresCase: true, aliases: ["evidence"] },
+                  { view: "routing" as const, label: "Routing", section: "routing-section", requiresCase: true, aliases: ["routing", "submit_external"] },
+                  { view: "details" as const, label: "Timeline", section: "case-timeline-section", requiresCase: true, aliases: ["details", "record_outcome"] },
                 ].map((step) => {
                   const disabled = step.requiresCase && !selectedCase;
-                  const active = activeView === step.view;
+                  const active = (step.aliases as readonly string[]).includes(activeView);
                   return (
                     <button
                       key={step.view}
@@ -1490,7 +1487,14 @@ function App() {
                   navigateTo("recorder", null, "voice-recorder-section");
                 }}
                 onOpenMyCases={() => navigateTo("cases", selectedCase?.id ?? null, "cases-list-section")}
-                onOpenCase={(caseId) => navigateTo("review", caseId, "case-review-section")}
+                onOpenCase={(caseId) => {
+                  const target = cases.find((c) => c.id === caseId);
+                  if (target && isPostSubmissionActiveStatus(target.status)) {
+                    navigateTo("details", caseId, "case-timeline-section");
+                  } else {
+                    navigateTo("review", caseId, "case-review-section");
+                  }
+                }}
                 onRetryLoad={loadInitialData}
               />
             )}
@@ -1518,7 +1522,14 @@ function App() {
                 newDescription={newDescription}
                 setNewDescription={setNewDescription}
                 onCreateDraft={handleCreateDraft}
-                onSelectCase={(caseId) => navigateTo("review", caseId, "case-review-section")}
+                onSelectCase={(caseId) => {
+                  const target = cases.find((c) => c.id === caseId);
+                  if (target && isPostSubmissionActiveStatus(target.status)) {
+                    navigateTo("details", caseId, "case-timeline-section");
+                  } else {
+                    navigateTo("review", caseId, "case-review-section");
+                  }
+                }}
                 onStartVoiceComplaint={() => {
                   setTopicPrompt(null);
                   navigateTo("recorder", null, "voice-recorder-section");
@@ -1673,6 +1684,9 @@ function App() {
                 onOpenEvidence={() =>
                   navigateTo("evidence", selectedCase.id, "evidence-checklist-section")
                 }
+                onOpenRouting={() =>
+                  navigateTo("routing", selectedCase.id, "routing-section")
+                }
               />
             )}
 
@@ -1695,8 +1709,46 @@ function App() {
                     evidence: item,
                   })
                 }
+                onOpenRouting={() => navigateTo("routing", selectedCase.id, "routing-section")}
                 onOpenTimeline={() =>
                   navigateTo("details", selectedCase.id, "case-timeline-section")
+                }
+              />
+            )}
+
+            {activeView === "routing" && selectedCase && (
+              <RoutingNextStepsView
+                selectedCase={selectedCase}
+                onStartRecordSubmission={(channelId) => {
+                  setSubmissionChannelHint(channelId ?? null);
+                  navigateTo("submit_external", selectedCase.id, "record-submission-section");
+                }}
+                onOpenEvidence={() =>
+                  navigateTo("evidence", selectedCase.id, "evidence-checklist-section")
+                }
+                onOpenTimeline={() =>
+                  navigateTo("details", selectedCase.id, "case-timeline-section")
+                }
+              />
+            )}
+
+            {activeView === "submit_external" && selectedCase && (
+              <RecordSubmissionView
+                selectedCase={selectedCase}
+                initialChannelId={submissionChannelHint}
+                submitting={submittingMilestone}
+                onSaveSubmission={(payload) =>
+                  handleAppendMilestonePayload(payload, {
+                    view: "details",
+                    sectionId: "case-timeline-section",
+                    statusMessage: `External submission recorded on ${selectedCase.case_code} (worker-reported ledger entry).`,
+                  })
+                }
+                onCancelToRouting={() =>
+                  navigateTo("routing", selectedCase.id, "routing-section")
+                }
+                onManageEvidence={() =>
+                  navigateTo("evidence", selectedCase.id, "evidence-checklist-section")
                 }
               />
             )}
@@ -1704,21 +1756,42 @@ function App() {
             {activeView === "details" && selectedCase && (
               <CaseDetailsTimelineView
                 selectedCase={selectedCase}
-                milestoneType={milestoneType}
-                setMilestoneType={setMilestoneType}
-                milestoneTitle={milestoneTitle}
-                setMilestoneTitle={setMilestoneTitle}
-                milestoneRef={milestoneRef}
-                setMilestoneRef={setMilestoneRef}
-                milestoneNotes={milestoneNotes}
-                setMilestoneNotes={setMilestoneNotes}
-                milestoneEvidenceIds={milestoneEvidenceIds}
-                onToggleMilestoneEvidence={toggleMilestoneEvidence}
-                onAppendMilestone={handleAppendMilestone}
+                submittingMilestone={submittingMilestone}
+                onAppendMilestonePayload={(payload) => handleAppendMilestonePayload(payload)}
+                onOpenRouting={() =>
+                  navigateTo("routing", selectedCase.id, "routing-section")
+                }
+                onOpenRecordSubmission={() => {
+                  setSubmissionChannelHint(null);
+                  navigateTo("submit_external", selectedCase.id, "record-submission-section");
+                }}
+                onOpenRecordOutcome={() =>
+                  navigateTo("record_outcome", selectedCase.id, "record-outcome-section")
+                }
                 onOpenEvidence={() =>
                   navigateTo("evidence", selectedCase.id, "evidence-checklist-section")
                 }
                 onOpenReview={() => navigateTo("review", selectedCase.id, "case-review-section")}
+              />
+            )}
+
+            {activeView === "record_outcome" && selectedCase && (
+              <RecordOutcomeView
+                selectedCase={selectedCase}
+                submitting={submittingMilestone}
+                onSaveOutcome={(payload) =>
+                  handleAppendMilestonePayload(payload, {
+                    view: "details",
+                    sectionId: "case-timeline-section",
+                    statusMessage: `Worker outcome recorded on ${selectedCase.case_code}.`,
+                  })
+                }
+                onCancelToTimeline={() =>
+                  navigateTo("details", selectedCase.id, "case-timeline-section")
+                }
+                onManageEvidence={() =>
+                  navigateTo("evidence", selectedCase.id, "evidence-checklist-section")
+                }
               />
             )}
           </main>
