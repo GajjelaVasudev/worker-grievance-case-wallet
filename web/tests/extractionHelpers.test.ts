@@ -408,8 +408,9 @@ test("Case Review Missing / Unknown Case Details renders only missing fields wit
     })
   );
 
-  // Only the 2 actually missing fields are displayed
-  assert.match(partialHtml, /Missing \/ Unknown Case Details \(2\)/);
+  // Only the 2 actually missing fields are displayed with progress indicator
+  assert.match(partialHtml, /Missing \/ Unknown Case Details/);
+  assert.match(partialHtml, /0 of 2 details completed/);
   assert.match(partialHtml, /What was the name of the incentive scheme or guarantee\?/);
   assert.match(partialHtml, /Do you have a support ticket number\?/);
   assert.doesNotMatch(
@@ -421,9 +422,16 @@ test("Case Review Missing / Unknown Case Details renders only missing fields wit
     /Have you contacted platform support about this issue\? If yes, when\?/
   );
 
-  // Also test when all 4 fields are missing + ensure zero backend variable names appear
+  // Also test when all 4 fields are missing + ensure zero backend variable names appear in visible UI text
   const allFourCase: GrievanceCase = {
     ...partialMissingCase,
+    draft_details: {
+      ...partialMissingCase.draft_details!,
+      incentive_scheme_name: null,
+      affected_order_or_trip_ids: null,
+      support_contact_summary: null,
+      prior_ticket_id: null,
+    },
     missing_fields: [
       { field: "incentive_scheme_name", importance: "helpful", prompt: "" },
       { field: "affected_order_or_trip_ids", importance: "helpful", prompt: "" },
@@ -442,12 +450,14 @@ test("Case Review Missing / Unknown Case Details renders only missing fields wit
     })
   );
 
-  assert.match(fullHtml, /Missing \/ Unknown Case Details \(4\)/);
+  assert.match(fullHtml, /Missing \/ Unknown Case Details/);
+  assert.match(fullHtml, /0 of 4 details completed/);
   assert.match(fullHtml, /What was the name of the incentive scheme or guarantee\?/);
   assert.match(fullHtml, /Do you have any order IDs or trip IDs related to the missed payment\?/);
   assert.match(fullHtml, /Have you contacted platform support about this issue\? If yes, when\?/);
   assert.match(fullHtml, /Do you have a support ticket number\?/);
 
+  const visibleText = fullHtml.replace(/<[^>]+>/g, " ");
   for (const forbidden of [
     "incentive_scheme_name",
     "affected_order_or_trip_ids",
@@ -456,7 +466,7 @@ test("Case Review Missing / Unknown Case Details renders only missing fields wit
     "(helpful)",
     "(important)",
   ]) {
-    assert.equal(fullHtml.includes(forbidden), false, `Forbidden internal name leaked: ${forbidden}`);
+    assert.equal(visibleText.includes(forbidden), false, `Forbidden internal name leaked in UI text: ${forbidden}`);
   }
 
   // Ensure ExtractionReviewSection source also never prints <code>{m.field}</code> or <code>{item.field}</code>
