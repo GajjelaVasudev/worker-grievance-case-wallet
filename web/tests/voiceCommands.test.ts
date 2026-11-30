@@ -9,19 +9,59 @@ import {
   VOICE_COMMANDS,
 } from "../src/voice/voiceCommands.ts";
 
-test("VOICE_COMMANDS matches all nine allowlisted commands and rejects arbitrary speech", () => {
-  assert.equal(VOICE_COMMANDS.length, 9);
+test("VOICE_COMMANDS preserves all existing commands and matches all approved Phase 1 commands & aliases", () => {
+  assert.equal(VOICE_COMMANDS.length, 29);
 
   const expectedPhrases: Array<[string, string, boolean]> = [
+    // Existing 9 commands + approved Confirm my details alias
     ["Start a new complaint.", "start_new_complaint", false],
     ["  go back! ", "go_back", false],
     ["Repeat the question?", "repeat_question", false],
     ["Show my case", "show_case", false],
     ["Show my evidence checklist", "show_evidence_checklist", false],
+    ["Show evidence checklist", "show_evidence_checklist", false],
     ["Add another voice note", "add_voice_note", false],
     ["Review my details", "review_details", false],
+    ["Review details", "review_details", false],
     ["Confirm my case details", "confirm_case_details", true],
+    ["Confirm my details", "confirm_case_details", true],
     ["Delete this recording", "delete_recording", true],
+
+    // New Navigation
+    ["Go home", "go_home", false],
+    ["Show my cases", "show_cases", false],
+    ["Open my latest case", "open_latest_case", false],
+    ["Help me", "help_me", false],
+    ["How voice navigation works", "help_me", false],
+    ["View voice commands", "help_me", false],
+    ["Show my case timeline", "show_case_timeline", false],
+
+    // New Recording & Playback Navigation
+    ["Start recording", "start_recording", false],
+    ["Show my recordings", "show_recordings", false],
+
+    // New Clarification + "I don't know" alias
+    ["Skip this question", "skip_question", false],
+    ["I don't know", "skip_question", false],
+    ["I don\u2019t know.", "skip_question", false],
+    ["Change my previous answer", "change_previous_answer", false],
+    ["Finish answering", "finish_answering", false],
+
+    // New Grievance Editing
+    ["Correct the amount", "correct_amount", false],
+    ["Change the platform", "change_platform", false],
+    ["Change the payment period", "change_payment_period", false],
+    ["Show missing information", "show_missing_information", false],
+
+    // New Evidence
+    ["Show missing evidence", "show_missing_evidence", false],
+    ["Add evidence", "add_evidence", false],
+
+    // New Privacy & Safety
+    ["Stop listening", "stop_listening", false],
+    ["Turn off voice navigation", "turn_off_voice_navigation", false],
+    ["Cancel this action", "cancel_action", false],
+    ["Show privacy information", "show_privacy_information", false],
   ];
 
   for (const [spoken, expectedId, expectedSensitive] of expectedPhrases) {
@@ -31,20 +71,24 @@ test("VOICE_COMMANDS matches all nine allowlisted commands and rejects arbitrary
     assert.equal(match.sensitive, expectedSensitive);
   }
 
-  // Arbitrary or ambiguous speech must NEVER trigger actions
+  // Unsupported, unimplemented, planned, or arbitrary speech must NEVER execute actions
   for (const arbitrary of [
     "",
     "hello world",
     "delete everything",
     "confirm my case details right now please",
-    "previous clarification question",
+    "stop recording",
+    "pause recording",
+    "resume recording",
+    "i submitted my complaint",
+    "i received my payment",
     "send this to gemini",
     "call sarvam",
   ]) {
     assert.equal(matchVoiceCommand(arbitrary), null, `Unexpected match for '${arbitrary}'`);
   }
 
-  assert.equal(normalizeSpeechCommand("  Go   Back!! "), "go back");
+  assert.equal(normalizeSpeechCommand("  I   Don\u2019t Know!! "), "i don't know");
 });
 
 test("MicCoordinator enforces exclusive mic ownership and waits for confirmed release before recording", async () => {
@@ -55,7 +99,7 @@ test("MicCoordinator enforces exclusive mic ownership and waits for confirmed re
   assert.deepEqual(coordinator.tryAcquireVoiceNav(), { ok: true });
   assert.equal(coordinator.getOwner(), "voice_nav");
 
-  // 2. If SpeechRecognition end event does NOT fire (releaser returns false), recording MUST NOT start
+  // 2. If SpeechRecognition end event does NOT fire (releaser returns false / times out), recording MUST NOT start
   coordinator.registerVoiceNavReleaser(async () => false);
   const failedHandover = await coordinator.acquireForRecorder("case_recorder");
   assert.equal(failedHandover.ok, false);
@@ -87,7 +131,6 @@ test("MicCoordinator enforces exclusive mic ownership and waits for confirmed re
 });
 
 test("unsupported browser detection and SpeechRecognition error formatting preserve manual fallback", () => {
-  // Node environment has no window.SpeechRecognition
   assert.equal(isVoiceNavigationSupported(), false);
 
   assert.match(formatSpeechRecognitionError("not-allowed"), /permission was denied.*manual/i);

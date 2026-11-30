@@ -1,4 +1,4 @@
-import { ChangeEvent, useEffect, useRef, useState } from "react";
+import { ChangeEvent, forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import {
   ApiError,
   CapabilitiesResponse,
@@ -17,8 +17,11 @@ import {
 import {
   addSkippedField,
   formatAnswerSourceLabel,
+  hasUnsavedClarificationWork,
   necessityBadgeLabel,
   pickActiveClarificationQuestion,
+  popLastAnsweredField,
+  pushAnsweredField,
   removeSkippedField,
 } from "../voice/clarificationHelpers";
 import {
@@ -33,6 +36,24 @@ import {
 } from "../voice/recordingHelpers";
 import type { MicCoordinator, MicOwner } from "../voice/micCoordinator";
 import { formatVoiceErrorMessage } from "../voice/voiceErrors";
+import { ArrowForwardIcon, MicIcon, StopCircleIcon, VolumeIcon } from "./ui/Icons";
+import { LilacCard, NoticeBanner, StatusPill } from "./ui/LilacPrimitives";
+
+export interface ClarificationPanelHandle {
+  startAnswerRecording: () => Promise<boolean>;
+  skipCurrentQuestion: (isUnknownAlias?: boolean) => void;
+  changePreviousAnswer: () => void;
+  finishAnswering: () => void;
+  dismissUnsavedPrompt: () => boolean;
+  getUnsavedReason: () => string | null;
+  getRecordingEligibility: () => {
+    open: boolean;
+    hasQuestion: boolean;
+    questionLabel: string | null;
+    isConflict: boolean;
+    busy: boolean;
+  };
+}
 
 interface PendingAnswerClip {
   blob: Blob;
@@ -41,12 +62,20 @@ interface PendingAnswerClip {
   durationSec: number | null;
 }
 
+interface PendingDiscardConfirm {
+  action: "skip" | "change_previous" | "finish" | "revisit" | "previous_nav";
+  targetField?: string;
+  isUnknownAlias?: boolean;
+  reason: string;
+}
+
 interface ClarificationPanelProps {
   capabilities: CapabilitiesResponse | null;
   selectedCase: GrievanceCase;
   micCoordinator?: MicCoordinator;
   activeMicOwner?: MicOwner;
   repeatQuestionTrigger?: number;
+  autoStartRequestId?: number;
   onCaseUpdated: (updated: GrievanceCase) => void;
   onProceedToReview?: () => void;
 }
@@ -59,28 +88,36 @@ const PLATFORMS: Array<{ value: PlatformName; label: string }> = [
   { value: "other", label: "Other" },
 ];
 
-export function ClarificationPanel({
-  capabilities,
-  selectedCase,
-  micCoordinator,
-  activeMicOwner = "none",
-  repeatQuestionTrigger = 0,
-  onCaseUpdated,
-  onProceedToReview,
-}: ClarificationPanelProps) {
-  const maxUploadMb = capabilities?.max_upload_mb ?? DEFAULT_MAX_UPLOAD_MB;
-  const maxDurationSeconds = capabilities?.max_audio_duration_seconds ?? DEFAULT_MAX_DURATION_SECONDS;
-  const asrConfigured = Boolean(capabilities?.asr.configured);
-  const micSupported = isBrowserRecordingSupported();
+export const ClarificationPanel = forwardRef<ClarificationPanelHandle, ClarificationPanelProps>(
+  function ClarificationPanel(
+    {
+      capabilities,
+      selectedCase,
+      micCoordinator,
+      activeMicOwner = "none",
+      repeatQuestionTrigger = 0,
+      autoStartRequestId = 0,
+      onCaseUpdated,
+      onProceedToReview,
+    },
+    ref
+  ) {
+    const maxUploadMb = capabilities?.max_upload_mb ?? DEFAULT_MAX_UPLOAD_MB;
+    const maxDurationSeconds = capabilities?.max_audio_duration_seconds ?? DEFAULT_MAX_DURATION_SECONDS;
+    const asrConfigured = Boolean(capabilities?.asr.configured);
+    const micSupported = isBrowserRecordingSupported();
 
-  const [plan, setPlan] = useState<ClarificationPlan | null>(null);
-  const [loadingPlan, setLoadingPlan] = useState(false);
-  const [wizardOpen, setWizardOpen] = useState(true);
-  const [skippedFields, setSkippedFields] = useState<string[]>([]);
-  const [focusedField, setFocusedField] = useState<string | null>(null);
-  const [historyFields, setHistoryFields] = useState<string[]>([]);
-  const [answerMode, setAnswerMode] = useState<"manual" | "voice">("manual");
-  const [manualInput, setManualInput] = useState("");
+    const [plan, setPlan] = useState<ClarificationPlan | null>(null);
+    const [loadingPlan, setLoadingPlan] = useState(false);
+    const [wizardOpen, setWizardOpen] = useState(true);
+    const [skippedFields, setSkippedFields] = useState<string[]>([]);
+    const [focusedField, setFocusedField] = useState<string | null>(null);
+    const [historyFields, setHistoryFields] = useState<string[]>([]);
+    // Previously answered fields tracked strictly separately from skipped fields.
+    const [answeredFieldsHistory, setAnsweredFieldsHistory] = useState<string[]>([]);
+    const [pendingDiscardConfirm, setPendingDiscardConfirm] = useState<PendingDiscardConfirm | null>(null);
+    const [answerMode, setAnswerMode] = useState<"manual" | "voice">("manual");
+    const [manualInput, setManualInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [panelError, setPanelError] = useState<string | null>(null);
   const [panelStatus, setPanelStatus] = useState<string | null>(null);
@@ -124,6 +161,8 @@ export function ClarificationPanel({
     setSkippedFields([]);
     setFocusedField(null);
     setHistoryFields([]);
+    setAnsweredFieldsHistory([]);
+    setPendingDiscardConfirm(null);
     setPendingConflict(null);
     setPanelError(null);
     setPanelStatus(null);
@@ -225,21 +264,26 @@ export function ClarificationPanel({
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
-  async function startVoiceAnswerRecording() {
+  async function startVoiceAnswerRecording(): Promise<boolean> {
     setPanelError(null);
     setPanelStatus(null);
     setStoppedAtLimit(false);
 
+    if (recState === "recording" || uploadingAnswer) {
+      setPanelError("A clarification voice answer is already recording or uploading.");
+      return false;
+    }
+
     if (!micSupported) {
       setPanelError("Browser microphone recording is unsupported here. Attach an audio file or type a manual answer.");
-      return;
+      return false;
     }
 
     if (micCoordinator) {
       const lock = await micCoordinator.acquireForRecorder("clarification_recorder");
       if (!lock.ok) {
         setPanelError(lock.reason);
-        return;
+        return false;
       }
     }
 
@@ -308,10 +352,16 @@ export function ClarificationPanel({
           recorder.stop();
         }
       }, 200);
+      return true;
     } catch (err: unknown) {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+      }
       micCoordinator?.release("clarification_recorder");
       setRecState("idle");
       setPanelError(formatVoiceErrorMessage(err, "mic"));
+      return false;
     }
   }
 
@@ -438,7 +488,9 @@ export function ClarificationPanel({
       onCaseUpdated(res.case);
       setPlan(res.clarification);
       setPendingConflict(null);
+      setPendingDiscardConfirm(null);
       setHistoryFields((prev) => (prev.includes(payload.field_name) ? prev : [...prev, payload.field_name]));
+      setAnsweredFieldsHistory((prev) => pushAnsweredField(prev, payload.field_name));
       setSkippedFields((prev) => removeSkippedField(prev, payload.field_name));
       setFocusedField(null);
       setManualInput("");
@@ -451,18 +503,38 @@ export function ClarificationPanel({
     }
   }
 
-  function handleSkipCurrentQuestion() {
+  function currentUnsavedCheck() {
+    const savedTranscript =
+      uploadedAnswerRec?.worker_edited_transcript ?? uploadedAnswerRec?.raw_transcript ?? "";
+    return hasUnsavedClarificationWork({
+      manualInput,
+      recState,
+      hasPendingClip: pendingClip !== null,
+      hasUploadedUnappliedRecording: uploadedAnswerRec !== null,
+      voiceEditDraft,
+      savedVoiceTranscript: savedTranscript,
+      hasPendingConflict: pendingConflict !== null,
+    });
+  }
+
+  function executeSkipNow(isUnknownAlias = false) {
     if (!activeQuestion) return;
     setPanelError(null);
     setPendingConflict(null);
+    setPendingDiscardConfirm(null);
     setHistoryFields((prev) => (prev.includes(activeQuestion.field) ? prev : [...prev, activeQuestion.field]));
     setSkippedFields((prev) => addSkippedField(prev, activeQuestion.field));
     setFocusedField(null);
+    setManualInput("");
     resetVoiceAnswerState();
-    setPanelStatus(`Skipped '${activeQuestion.label}'. You can answer it later or proceed to confirmation.`);
+    setPanelStatus(
+      isUnknownAlias
+        ? `Marked '${activeQuestion.label}' as skipped for now. You can answer it later if needed.`
+        : `Skipped '${activeQuestion.label}'. You can answer it later or proceed to confirmation.`
+    );
   }
 
-  function handleReviewPreviousQuestion() {
+  function executePreviousNavNow() {
     if (historyFields.length === 0) return;
     const prevField = historyFields[historyFields.length - 1];
     setHistoryFields((prev) => prev.slice(0, -1));
@@ -471,15 +543,167 @@ export function ClarificationPanel({
     setWizardOpen(true);
     setPanelError(null);
     setPendingConflict(null);
+    setPendingDiscardConfirm(null);
+    setManualInput("");
+    resetVoiceAnswerState();
   }
 
-  function handleRevisitField(field: string) {
+  function executeChangePreviousAnswerNow() {
+    const popped = popLastAnsweredField(answeredFieldsHistory, plan?.completed_fields ?? []);
+    if (!popped.targetField) {
+      setPanelStatus("No previously answered question yet to change.");
+      return;
+    }
+    setAnsweredFieldsHistory(popped.nextHistory);
+    setSkippedFields((prev) => removeSkippedField(prev, popped.targetField!));
+    setFocusedField(popped.targetField);
+    setWizardOpen(true);
+    setPanelError(null);
+    setPendingConflict(null);
+    setPendingDiscardConfirm(null);
+    setManualInput("");
+    resetVoiceAnswerState();
+    setPanelStatus(`Opened previously answered field '${popped.targetField}' for review or editing.`);
+  }
+
+  function executeFinishAnsweringNow() {
+    setPendingDiscardConfirm(null);
+    setPendingConflict(null);
+    setManualInput("");
+    resetVoiceAnswerState();
+    setWizardOpen(false);
+    setPanelStatus("Clarification paused cleanly. Review your summary below before confirming.");
+  }
+
+  function executeRevisitFieldNow(field: string) {
+    setPendingDiscardConfirm(null);
     setSkippedFields((prev) => removeSkippedField(prev, field));
     setFocusedField(field);
     setWizardOpen(true);
     setPanelError(null);
     setPendingConflict(null);
+    setManualInput("");
+    resetVoiceAnswerState();
   }
+
+  function handleSkipCurrentQuestion(isUnknownAlias = false) {
+    if (!activeQuestion) {
+      setPanelStatus("No active clarification question to skip.");
+      return;
+    }
+    const unsaved = currentUnsavedCheck();
+    if (unsaved.hasUnsaved) {
+      setPendingDiscardConfirm({
+        action: "skip",
+        isUnknownAlias,
+        reason: unsaved.reason ?? "You have unsaved input on this question.",
+      });
+      return;
+    }
+    executeSkipNow(isUnknownAlias);
+  }
+
+  function handleReviewPreviousQuestion() {
+    if (historyFields.length === 0) return;
+    const unsaved = currentUnsavedCheck();
+    if (unsaved.hasUnsaved) {
+      setPendingDiscardConfirm({
+        action: "previous_nav",
+        reason: unsaved.reason ?? "You have unsaved input on this question.",
+      });
+      return;
+    }
+    executePreviousNavNow();
+  }
+
+  function handleChangePreviousAnswer() {
+    const unsaved = currentUnsavedCheck();
+    if (unsaved.hasUnsaved) {
+      setPendingDiscardConfirm({
+        action: "change_previous",
+        reason: unsaved.reason ?? "You have unsaved input on this question.",
+      });
+      return;
+    }
+    executeChangePreviousAnswerNow();
+  }
+
+  function handleFinishAnswering() {
+    const unsaved = currentUnsavedCheck();
+    if (unsaved.hasUnsaved) {
+      setPendingDiscardConfirm({
+        action: "finish",
+        reason: unsaved.reason ?? "You have unsaved input on this question.",
+      });
+      return;
+    }
+    executeFinishAnsweringNow();
+  }
+
+  function handleRevisitField(field: string) {
+    const unsaved = currentUnsavedCheck();
+    if (unsaved.hasUnsaved) {
+      setPendingDiscardConfirm({
+        action: "revisit",
+        targetField: field,
+        reason: unsaved.reason ?? "You have unsaved input on this question.",
+      });
+      return;
+    }
+    executeRevisitFieldNow(field);
+  }
+
+  function handleConfirmDiscardAndProceed() {
+    if (!pendingDiscardConfirm) return;
+    const pending = pendingDiscardConfirm;
+    if (pending.action === "skip") executeSkipNow(Boolean(pending.isUnknownAlias));
+    else if (pending.action === "previous_nav") executePreviousNavNow();
+    else if (pending.action === "change_previous") executeChangePreviousAnswerNow();
+    else if (pending.action === "finish") executeFinishAnsweringNow();
+    else if (pending.action === "revisit" && pending.targetField) executeRevisitFieldNow(pending.targetField);
+  }
+
+  useImperativeHandle(ref, () => ({
+    startAnswerRecording: async () => {
+      if (selectedCase.status !== "draft" || !wizardOpen || !activeQuestion) {
+        setPanelError("Open an active clarification question first before recording a clarification answer.");
+        return false;
+      }
+      if (activeQuestion.question_type === "conflict") {
+        setPanelError("Resolve the conflict below by clicking one of the option buttons.");
+        return false;
+      }
+      setAnswerMode("voice");
+      return startVoiceAnswerRecording();
+    },
+    skipCurrentQuestion: (isUnknownAlias = false) => handleSkipCurrentQuestion(isUnknownAlias),
+    changePreviousAnswer: () => handleChangePreviousAnswer(),
+    finishAnswering: () => handleFinishAnswering(),
+    dismissUnsavedPrompt: () => {
+      if (!pendingDiscardConfirm) return false;
+      setPendingDiscardConfirm(null);
+      return true;
+    },
+    getUnsavedReason: () => currentUnsavedCheck().reason,
+    getRecordingEligibility: () => ({
+      open: wizardOpen && selectedCase.status === "draft",
+      hasQuestion: Boolean(activeQuestion),
+      questionLabel: activeQuestion?.label ?? null,
+      isConflict: activeQuestion?.question_type === "conflict",
+      busy: recState === "recording" || uploadingAnswer,
+    }),
+  }));
+
+  const handledAutoStartRef = useRef(0);
+  useEffect(() => {
+    if (autoStartRequestId > 0 && autoStartRequestId !== handledAutoStartRef.current) {
+      handledAutoStartRef.current = autoStartRequestId;
+      if (selectedCase.status === "draft" && wizardOpen && activeQuestion && activeQuestion.question_type !== "conflict") {
+        setAnswerMode("voice");
+        void startVoiceAnswerRecording();
+      }
+    }
+  }, [autoStartRequestId]);
 
   if (plan && !plan.supported) {
     return (
@@ -493,6 +717,8 @@ export function ClarificationPanel({
   const completedCount = plan?.completed_fields.length ?? 0;
   const skippedCount = plan?.skipped_questions.length ?? 0;
   const optionalCount = plan?.optional_remaining.length ?? 0;
+  const totalTracked = Math.max(1, completedCount + totalRemaining);
+  const progressPct = Math.min(100, Math.round((completedCount / totalTracked) * 100));
   const isDraft = selectedCase.status === "draft";
 
   return (
@@ -501,69 +727,108 @@ export function ClarificationPanel({
       tabIndex={-1}
       aria-label="Conversational Clarification Engine"
       data-testid="clarification-panel"
-      className="rounded border border-indigo-300 bg-white p-4 space-y-3 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+      className="space-y-4 focus:outline-none focus:ring-2 focus:ring-violet-action rounded-2xl"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
-        <div>
-          <h3 className="text-base font-semibold text-slate-900">
-            Guided Clarification Assistant ({selectedCase.case_code})
-          </h3>
-          <p className="text-xs text-slate-600">
-            Completed: {completedCount} &middot; Remaining: {totalRemaining} ({optionalCount} optional) &middot; Skipped: {skippedCount}
-          </p>
+      {/* Top Progress & Controls Bar (Stitch 03-guided-clarification) */}
+      <LilacCard className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusPill tone="lilac" dot>
+              {activeQuestion
+                ? `Question ${Math.min(completedCount + 1, totalTracked)} of ${totalTracked}`
+                : "Clarification Summary"}
+            </StatusPill>
+            <span className="text-xs font-medium text-ink-muted">
+              {selectedCase.case_code} &middot; {completedCount} completed &middot; {totalRemaining}{" "}
+              left ({optionalCount} optional) &middot; {skippedCount} skipped
+            </span>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {wizardOpen ? (
+              <button
+                type="button"
+                onClick={handleFinishAnswering}
+                className="min-h-[38px] rounded-full border border-surface-dim bg-surface hover:bg-surface-low px-3.5 py-1.5 text-xs font-semibold text-ink"
+              >
+                Finish Answering &amp; Review
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setFocusedField(null);
+                  setWizardOpen(true);
+                }}
+                className="min-h-[38px] rounded-full bg-ink hover:bg-ink/90 px-4 py-1.5 text-xs font-semibold text-white"
+              >
+                {totalRemaining > 0 ? "Resume Clarification" : "Open Questions"}
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          {wizardOpen ? (
-            <button
-              type="button"
-              onClick={() => setWizardOpen(false)}
-              className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-800"
-            >
-              Stop Clarification &amp; Review Case
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                setFocusedField(null);
-                setWizardOpen(true);
-              }}
-              className="rounded bg-indigo-700 px-2.5 py-1 text-xs font-medium text-white"
-            >
-              {totalRemaining > 0 ? "Resume Clarification" : "Review Clarification Summary"}
-            </button>
-          )}
+        {/* Soft Lilac Progress Track */}
+        <div className="w-full h-2 rounded-full bg-surface-container overflow-hidden p-0.5">
+          <div
+            className="h-full rounded-full bg-violet-deep transition-all duration-500"
+            style={{ width: `${Math.max(8, progressPct)}%` }}
+          />
         </div>
-      </div>
+      </LilacCard>
+
+      {pendingDiscardConfirm && (
+        <div
+          role="alertdialog"
+          aria-label="Unsaved Clarification Input Protection"
+          data-testid="clarification-unsaved-warning"
+          className="rounded-2xl border-2 border-warning-ink/40 bg-warning-fill p-4 space-y-3 text-xs text-warning-ink"
+        >
+          <div className="font-bold text-sm">Unsaved clarification work on this question</div>
+          <p className="leading-relaxed text-ink">{pendingDiscardConfirm.reason}</p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setPendingDiscardConfirm(null)}
+              className="min-h-[42px] rounded-full bg-ink px-4 py-1.5 font-semibold text-white"
+            >
+              Keep Editing
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmDiscardAndProceed}
+              className="min-h-[42px] rounded-full border border-warning-ink/40 bg-surface px-4 py-1.5 font-semibold text-warning-ink"
+            >
+              Discard Unsaved Answer &amp; Continue
+            </button>
+          </div>
+        </div>
+      )}
 
       {panelError && (
-        <div role="alert" className="rounded border border-red-300 bg-red-50 p-2 text-xs text-red-900">
+        <NoticeBanner tone="warning" role="alert">
           {panelError}
-        </div>
+        </NoticeBanner>
       )}
 
-      {panelStatus && (
-        <div role="status" className="rounded border border-emerald-300 bg-emerald-50 p-2 text-xs text-emerald-900">
-          {panelStatus}
-        </div>
-      )}
+      {panelStatus && <NoticeBanner tone="success">{panelStatus}</NoticeBanner>}
 
       {repeatedAnnouncement && (
         <div
           role="status"
           aria-live="polite"
           data-testid="repeated-question-announcement"
-          className="rounded border border-indigo-300 bg-indigo-50 p-2 text-xs text-indigo-950 flex flex-wrap items-center justify-between gap-2"
+          className="rounded-2xl border border-lilac-ring bg-lilac-tint/55 p-3.5 text-xs text-ink flex flex-wrap items-center justify-between gap-2"
         >
           <span>
             <strong>Question Repeated:</strong> {repeatedAnnouncement}
           </span>
-          <label className="inline-flex items-center gap-1 text-[11px] text-indigo-900 cursor-pointer">
+          <label className="inline-flex items-center gap-1.5 text-xs font-medium text-violet-label cursor-pointer">
             <input
               type="checkbox"
               checked={speakRepeatedAloud}
               onChange={(e) => setSpeakRepeatedAloud(e.target.checked)}
+              className="rounded"
             />
             <span>Speak aloud (optional browser TTS)</span>
           </label>
@@ -571,57 +836,86 @@ export function ClarificationPanel({
       )}
 
       {loadingPlan && !plan && (
-        <div className="text-xs text-slate-600">Checking missing details and clarification questions...</div>
+        <LilacCard className="text-xs text-ink-muted">
+          Checking missing details and clarification questions...
+        </LilacCard>
       )}
 
-      {/* One-Question-at-a-Time Conversational Card */}
+      {/* One-Question-at-a-Time Conversational Card (Stitch 03-guided-clarification) */}
       {wizardOpen && activeQuestion && isDraft && (
-        <div
-          data-testid={`clarification-question-${activeQuestion.field}`}
-          className="rounded border border-indigo-200 bg-indigo-50/40 p-3.5 space-y-3"
+        <LilacCard
+          testId={`clarification-question-${activeQuestion.field}`}
+          className="space-y-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span
-              className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
-                necessityBadgeLabel(activeQuestion.necessity).tone
-              }`}
+            <StatusPill
+              tone={
+                activeQuestion.necessity === "conflict" ||
+                activeQuestion.necessity === "clarification_required"
+                  ? "warning"
+                  : activeQuestion.necessity === "required_core"
+                  ? "lilac"
+                  : "neutral"
+              }
             >
               {necessityBadgeLabel(activeQuestion.necessity).text}
-            </span>
-            <span className="text-[11px] text-slate-600">
-              Field: <code>{activeQuestion.field}</code>
-            </span>
+            </StatusPill>
+
+            <button
+              type="button"
+              onClick={() =>
+                setRepeatedAnnouncement(
+                  `Current question (${activeQuestion.label}): ${activeQuestion.prompt}`
+                )
+              }
+              className="inline-flex items-center gap-1.5 rounded-full bg-lilac-tint hover:bg-lilac-fixed px-3 py-1.5 text-xs font-semibold text-violet-label"
+            >
+              <VolumeIcon className="w-3.5 h-3.5" />
+              <span>Repeat Prompt</span>
+            </button>
           </div>
 
-          <div className="text-sm font-semibold text-slate-900">{activeQuestion.prompt}</div>
+          <div className="space-y-1">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+              {activeQuestion.label} &middot; <code>{activeQuestion.field}</code>
+            </div>
+            <h3 className="text-xl sm:text-2xl font-bold text-ink leading-snug">
+              {activeQuestion.prompt}
+            </h3>
+          </div>
 
           {activeQuestion.reason && (
-            <div className="rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
-              {activeQuestion.reason}
+            <div className="rounded-2xl border border-lilac-ring/50 bg-surface-low p-3.5 flex items-start gap-3">
+              <div className="w-1 self-stretch rounded-full bg-violet-deep shrink-0" />
+              <div className="text-xs text-ink leading-relaxed">
+                <div className="font-bold text-violet-label mb-0.5">Why this matters</div>
+                <p className="text-ink-muted">{activeQuestion.reason}</p>
+              </div>
             </div>
           )}
 
           {activeQuestion.question_type === "conflict" && activeQuestion.conflict ? (
-            <div className="space-y-2 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div className="rounded border border-slate-200 bg-white p-2">
-                  <div className="font-semibold">
+            <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="rounded-2xl border border-surface-dim bg-surface-low p-3.5">
+                  <div className="font-bold text-ink">
                     Current Value: <code>{String(activeQuestion.conflict.existing_value)}</code>
                   </div>
-                  <div className="text-[11px] text-slate-600">
+                  <div className="text-[11px] text-ink-muted mt-1">
                     {formatAnswerSourceLabel(activeQuestion.conflict.existing_provenance)}
                   </div>
                 </div>
-                <div className="rounded border border-orange-200 bg-orange-50 p-2">
-                  <div className="font-semibold">
-                    Conflicting Value: <code>{String(activeQuestion.conflict.proposed_value)}</code>
+                <div className="rounded-2xl border border-warning-ink/30 bg-warning-fill/40 p-3.5">
+                  <div className="font-bold text-warning-ink">
+                    Conflicting Value:{" "}
+                    <code>{String(activeQuestion.conflict.proposed_value)}</code>
                   </div>
-                  <div className="text-[11px] text-orange-900">
+                  <div className="text-[11px] text-ink-muted mt-1">
                     {formatAnswerSourceLabel(activeQuestion.conflict.proposed_provenance)}
                   </div>
                 </div>
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2.5">
                 <button
                   type="button"
                   disabled={submitting}
@@ -641,14 +935,14 @@ export function ClarificationPanel({
                       resolve_conflict: true,
                     })
                   }
-                  className="rounded bg-orange-700 px-3 py-1.5 text-xs font-medium text-white"
+                  className="min-h-[46px] rounded-full bg-ink hover:bg-ink/90 px-5 py-2 text-xs font-semibold text-white"
                 >
                   Use Conflicting Value ({String(activeQuestion.conflict.proposed_value)})
                 </button>
                 <button
                   type="button"
-                  onClick={handleSkipCurrentQuestion}
-                  className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800"
+                  onClick={() => handleSkipCurrentQuestion(false)}
+                  className="min-h-[46px] rounded-full bg-lilac-tint hover:bg-lilac-fixed px-5 py-2 text-xs font-semibold text-violet-label"
                 >
                   Keep Current &amp; Next
                 </button>
@@ -656,35 +950,35 @@ export function ClarificationPanel({
             </div>
           ) : (
             <>
-              <div className="flex gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setAnswerMode("manual")}
-                  className={`rounded px-2.5 py-1 font-medium border ${
-                    answerMode === "manual"
-                      ? "bg-slate-900 text-white border-slate-900"
-                      : "bg-white text-slate-800 border-slate-300"
-                  }`}
-                >
-                  Type Answer (Manual)
-                </button>
+              <div className="flex flex-wrap gap-2 text-xs">
                 <button
                   type="button"
                   onClick={() => setAnswerMode("voice")}
-                  className={`rounded px-2.5 py-1 font-medium border ${
+                  className={`min-h-[40px] rounded-full px-4 py-1.5 font-semibold border transition-colors ${
                     answerMode === "voice"
-                      ? "bg-slate-900 text-white border-slate-900"
-                      : "bg-white text-slate-800 border-slate-300"
+                      ? "bg-ink text-white border-ink"
+                      : "bg-surface text-ink border-surface-dim hover:bg-surface-low"
                   }`}
                 >
                   Answer by Voice
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setAnswerMode("manual")}
+                  className={`min-h-[40px] rounded-full px-4 py-1.5 font-semibold border transition-colors ${
+                    answerMode === "manual"
+                      ? "bg-ink text-white border-ink"
+                      : "bg-surface text-ink border-surface-dim hover:bg-surface-low"
+                  }`}
+                >
+                  Type / Select Manually
+                </button>
               </div>
 
               {answerMode === "manual" ? (
-                <div className="space-y-2 text-xs">
+                <div className="space-y-3 text-xs">
                   {activeQuestion.input_type === "platform" ? (
-                    <div className="flex flex-wrap gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5" role="radiogroup">
                       {PLATFORMS.map((p) => (
                         <button
                           key={p.value}
@@ -697,19 +991,20 @@ export function ClarificationPanel({
                               manual_value: p.value,
                             })
                           }
-                          className="rounded border border-slate-300 bg-white hover:bg-slate-100 px-3 py-1.5 font-medium text-slate-900"
+                          className="min-h-[48px] rounded-2xl border border-surface-dim bg-surface hover:border-violet-deep hover:bg-lilac-tint/35 px-4 py-3 text-sm font-semibold text-ink text-left flex items-center justify-between transition-colors"
                         >
-                          {p.label}
+                          <span>{p.label}</span>
+                          <span className="w-4 h-4 rounded-full border border-surface-dim bg-surface-low" />
                         </button>
                       ))}
                     </div>
                   ) : activeQuestion.input_type === "textarea" ? (
                     <textarea
-                      rows={2}
+                      rows={3}
                       value={manualInput}
                       onChange={(e) => setManualInput(e.target.value)}
                       placeholder="Type your answer..."
-                      className="w-full rounded border border-slate-300 bg-white p-2 text-sm"
+                      className="w-full rounded-2xl border border-surface-dim bg-surface p-3 text-sm text-ink focus:border-violet-action focus:outline-none focus:ring-2 focus:ring-violet-action/25"
                     />
                   ) : (
                     <input
@@ -723,13 +1018,13 @@ export function ClarificationPanel({
                           ? "Enter amount in INR"
                           : "Type your answer..."
                       }
-                      className="w-full rounded border border-slate-300 bg-white p-2 text-sm"
+                      className="w-full min-h-[48px] rounded-2xl border border-surface-dim bg-surface px-4 py-2.5 text-sm text-ink focus:border-violet-action focus:outline-none focus:ring-2 focus:ring-violet-action/25"
                     />
                   )}
 
                   {activeQuestion.input_type !== "platform" && (
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] text-slate-600">
+                    <div className="flex flex-col gap-2">
+                      <span className="text-[11px] text-ink-muted">
                         Labelled as worker-provided information (not AI-generated).
                       </span>
                       <button
@@ -742,76 +1037,101 @@ export function ClarificationPanel({
                             manual_value: manualInput.trim(),
                           })
                         }
-                        className="rounded bg-indigo-700 hover:bg-indigo-800 disabled:bg-slate-300 px-3 py-1.5 font-medium text-white"
+                        className="w-full min-h-[50px] rounded-full bg-ink hover:bg-ink/90 disabled:bg-surface-dim px-5 py-3 text-sm font-semibold text-white inline-flex items-center justify-center gap-2 shadow-lilac-sm"
                       >
-                        {submitting ? "Saving..." : "Save Answer & Next"}
+                        <span>{submitting ? "Saving..." : "Save Answer & Next"}</span>
+                        <ArrowForwardIcon className="w-4 h-4" />
                       </button>
                     </div>
                   )}
                 </div>
               ) : (
                 /* Voice Answer Sub-Flow reusing /voice, /transcribe, /transcript safely */
-                <div className="rounded border border-slate-200 bg-white p-3 space-y-2.5 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
+                <div className="rounded-2xl border border-lilac-ring/50 bg-surface-low p-4 space-y-3 text-xs">
+                  <div className="flex flex-col items-center text-center gap-2.5">
+                    <div className="relative flex items-center justify-center w-24 h-24">
+                      <div
+                        aria-hidden="true"
+                        className={`absolute inset-0 rounded-full bg-lilac-fixed ${
+                          recState === "recording" ? "animate-ping opacity-50" : "opacity-60"
+                        }`}
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-2 rounded-full bg-lilac-tint border border-lilac-ring/50"
+                      />
+
                       {recState !== "recording" ? (
                         <button
                           type="button"
-                          onClick={startVoiceAnswerRecording}
-                          disabled={!micSupported || uploadingAnswer || activeMicOwner === "case_recorder"}
-                          className="rounded bg-rose-700 hover:bg-rose-800 disabled:bg-slate-300 px-3 py-1.5 font-medium text-white"
+                          onClick={() => void startVoiceAnswerRecording()}
+                          disabled={
+                            !micSupported || uploadingAnswer || activeMicOwner === "case_recorder"
+                          }
+                          aria-label="Record voice answer"
+                          className="relative z-10 w-14 h-14 rounded-full bg-ink hover:bg-ink/90 disabled:bg-surface-dim text-white flex items-center justify-center shadow-lilac-sm active:scale-95 transition-transform"
                         >
-                          {activeMicOwner === "case_recorder"
-                            ? "Mic Busy (Main Recorder)"
-                            : "Record Voice Answer"}
+                          <MicIcon className="w-6 h-6 text-lilac-ring" />
                         </button>
                       ) : (
                         <button
                           type="button"
                           onClick={stopVoiceAnswerRecording}
-                          className="rounded bg-slate-900 px-3 py-1.5 font-medium text-white"
+                          aria-label="Stop voice answer"
+                          className="relative z-10 w-14 h-14 rounded-full bg-ink text-white flex items-center justify-center shadow-lilac-sm"
                         >
-                          Stop Answer ({formatDuration(elapsedSec)} / {formatDuration(maxDurationSeconds)})
+                          <StopCircleIcon className="w-6 h-6 text-warning-fill" />
                         </button>
                       )}
                     </div>
 
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="audio/*,.webm,.ogg,.wav,.mp3,.m4a,.flac,.aac"
-                      onChange={handleSelectAnswerAudioFile}
-                      disabled={recState === "recording" || uploadingAnswer}
-                      className="text-[11px]"
-                    />
+                    <div className="font-semibold text-ink">
+                      {recState === "recording"
+                        ? `Recording answer (${formatDuration(elapsedSec)} / ${formatDuration(maxDurationSeconds)})`
+                        : activeMicOwner === "case_recorder"
+                        ? "Mic Busy (Main Recorder)"
+                        : "Tap mic to speak your answer"}
+                    </div>
+
+                    <label className="text-[11px] text-ink-muted cursor-pointer">
+                      <span>Or attach audio file: </span>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="audio/*,.webm,.ogg,.wav,.mp3,.m4a,.flac,.aac"
+                        onChange={handleSelectAnswerAudioFile}
+                        disabled={recState === "recording" || uploadingAnswer}
+                        className="text-[11px] max-w-[200px]"
+                      />
+                    </label>
                   </div>
 
                   {stoppedAtLimit && (
-                    <div className="text-[11px] text-amber-800">
+                    <div className="text-[11px] font-medium text-warning-ink">
                       Stopped automatically at the {maxDurationSeconds}-second maximum limit.
                     </div>
                   )}
 
                   {pendingClip && (
-                    <div className="rounded border border-blue-200 bg-blue-50 p-2 space-y-2">
-                      <div className="font-medium text-blue-950">
+                    <div className="rounded-2xl border border-lilac-ring bg-surface p-3 space-y-2.5">
+                      <div className="font-semibold text-ink">
                         Preview Voice Answer ({pendingClip.filename} &middot;{" "}
                         {formatFileSize(pendingClip.blob.size)})
                       </div>
                       <audio controls src={pendingClip.url} className="w-full" />
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
                           onClick={handleUploadVoiceAnswer}
                           disabled={uploadingAnswer}
-                          className="rounded bg-slate-900 px-2.5 py-1 text-white"
+                          className="min-h-[40px] rounded-full bg-ink px-4 py-1.5 font-semibold text-white"
                         >
                           {uploadingAnswer ? "Uploading..." : "Upload Answer Recording"}
                         </button>
                         <button
                           type="button"
                           onClick={resetVoiceAnswerState}
-                          className="rounded border border-slate-300 bg-white px-2.5 py-1"
+                          className="min-h-[40px] rounded-full bg-lilac-tint px-4 py-1.5 font-semibold text-violet-label"
                         >
                           Discard
                         </button>
@@ -820,8 +1140,8 @@ export function ClarificationPanel({
                   )}
 
                   {uploadedAnswerRec && (
-                    <div className="rounded border border-slate-200 bg-slate-50 p-2.5 space-y-2">
-                      <div className="font-medium">
+                    <div className="rounded-2xl border border-surface-dim bg-surface p-3 space-y-2.5">
+                      <div className="font-bold text-ink">
                         Uploaded Answer Recording #{uploadedAnswerRec.recording_order}
                       </div>
                       <audio
@@ -832,13 +1152,13 @@ export function ClarificationPanel({
                       />
 
                       {uploadedAnswerRec.raw_transcript === null && (
-                        <div className="space-y-1.5">
-                          <label className="flex items-start gap-2 cursor-pointer">
+                        <div className="space-y-2">
+                          <label className="flex items-start gap-2 cursor-pointer text-ink">
                             <input
                               type="checkbox"
                               checked={sarvamConsent}
                               onChange={(e) => setSarvamConsent(e.target.checked)}
-                              className="mt-0.5"
+                              className="mt-0.5 rounded"
                             />
                             <span>
                               I consent to send this voice answer to Sarvam AI (
@@ -849,29 +1169,27 @@ export function ClarificationPanel({
                             type="button"
                             disabled={!sarvamConsent || transcribingAnswer || !asrConfigured}
                             onClick={handleTranscribeVoiceAnswer}
-                            className="rounded bg-indigo-700 disabled:bg-slate-300 px-2.5 py-1 text-white"
+                            className="min-h-[40px] rounded-full bg-ink disabled:bg-surface-dim px-4 py-1.5 font-semibold text-white"
                           >
                             {transcribingAnswer ? "Transcribing..." : "Transcribe Voice Answer"}
                           </button>
                           {!asrConfigured && (
-                            <span className="block text-[11px] text-amber-800">
-                              Sarvam API key not set — type your transcript below manually.
+                            <span className="block text-[11px] text-ink-muted">
+                              Sarvam API key not set &mdash; type your transcript below manually.
                             </span>
                           )}
                         </div>
                       )}
 
                       {uploadedAnswerRec.raw_transcript !== null && (
-                        <div className="rounded border border-emerald-200 bg-emerald-50 p-2 text-[11px]">
-                          <div className="font-semibold text-emerald-950">
-                            Original Sarvam Transcript (Immutable):
-                          </div>
-                          <div>{uploadedAnswerRec.raw_transcript}</div>
+                        <div className="rounded-2xl border border-success-mint bg-success-fill/70 p-2.5 text-[11px] text-success-ink">
+                          <div className="font-bold">Original Sarvam Transcript (Immutable):</div>
+                          <div className="text-ink mt-0.5">{uploadedAnswerRec.raw_transcript}</div>
                         </div>
                       )}
 
-                      <div className="space-y-1">
-                        <label className="block font-medium">
+                      <div className="space-y-1.5">
+                        <label className="block font-semibold text-ink">
                           {uploadedAnswerRec.raw_transcript
                             ? "Worker-Edited Transcript (Separate Version):"
                             : "Manual Transcript for Voice Answer:"}
@@ -881,22 +1199,23 @@ export function ClarificationPanel({
                           value={voiceEditDraft}
                           onChange={(e) => setVoiceEditDraft(e.target.value)}
                           placeholder="Review or type transcript of your voice answer..."
-                          className="w-full rounded border border-slate-300 bg-white p-1.5 text-xs"
+                          className="w-full rounded-2xl border border-surface-dim bg-surface p-2.5 text-xs text-ink"
                         />
                         <button
                           type="button"
                           disabled={savingVoiceTranscript || !voiceEditDraft.trim()}
                           onClick={handleSaveVoiceAnswerTranscript}
-                          className="rounded border border-slate-400 bg-white px-2.5 py-1 text-[11px]"
+                          className="min-h-[38px] rounded-full bg-lilac-tint px-4 py-1 text-[11px] font-semibold text-violet-label disabled:opacity-50"
                         >
                           {savingVoiceTranscript ? "Saving..." : "Save Transcript Version"}
                         </button>
                       </div>
 
-                      {(uploadedAnswerRec.raw_transcript || uploadedAnswerRec.worker_edited_transcript) && (
-                        <div className="border-t pt-2 space-y-1.5">
+                      {(uploadedAnswerRec.raw_transcript ||
+                        uploadedAnswerRec.worker_edited_transcript) && (
+                        <div className="border-t border-surface-low pt-2.5 space-y-2">
                           <div className="flex flex-wrap gap-3 text-[11px]">
-                            <label className="inline-flex items-center gap-1">
+                            <label className="inline-flex items-center gap-1.5 cursor-pointer">
                               <input
                                 type="radio"
                                 name="voice-ans-layer"
@@ -906,7 +1225,7 @@ export function ClarificationPanel({
                               />
                               <span>Use worker-edited transcript</span>
                             </label>
-                            <label className="inline-flex items-center gap-1">
+                            <label className="inline-flex items-center gap-1.5 cursor-pointer">
                               <input
                                 type="radio"
                                 name="voice-ans-layer"
@@ -918,7 +1237,8 @@ export function ClarificationPanel({
                             </label>
                           </div>
 
-                          {(activeQuestion.input_type === "number" || activeQuestion.input_type === "platform") && (
+                          {(activeQuestion.input_type === "number" ||
+                            activeQuestion.input_type === "platform") && (
                             <input
                               type={activeQuestion.input_type === "number" ? "number" : "text"}
                               value={voiceConfirmedNumericOrPlatform}
@@ -928,7 +1248,7 @@ export function ClarificationPanel({
                                   ? "Confirm number if multiple amounts were spoken (optional)"
                                   : "Confirm platform name if needed (optional)"
                               }
-                              className="w-full rounded border border-slate-300 bg-white p-1.5 text-xs"
+                              className="w-full min-h-[42px] rounded-2xl border border-surface-dim bg-surface px-3 py-1.5 text-xs"
                             />
                           )}
 
@@ -953,7 +1273,7 @@ export function ClarificationPanel({
                                 source_quote: layerText,
                               });
                             }}
-                            className="rounded bg-emerald-700 px-3 py-1.5 font-medium text-white"
+                            className="w-full min-h-[46px] rounded-full bg-ink hover:bg-ink/90 px-4 py-2 font-semibold text-white"
                           >
                             Apply Voice Answer to Question (No Gemini Call)
                           </button>
@@ -967,12 +1287,13 @@ export function ClarificationPanel({
               {pendingConflict && (
                 <div
                   data-testid="clarification-conflict-prompt"
-                  className="rounded border border-orange-300 bg-orange-50 p-2.5 text-xs space-y-2"
+                  className="rounded-2xl border border-warning-ink/30 bg-warning-fill/50 p-3.5 text-xs space-y-2"
                 >
-                  <div className="font-semibold text-orange-950">
-                    Answer Conflicts with Existing Value for <code>{pendingConflict.conflict.field}</code>
+                  <div className="font-bold text-warning-ink">
+                    Answer Conflicts with Existing Value for{" "}
+                    <code>{pendingConflict.conflict.field}</code>
                   </div>
-                  <div className="text-orange-900">
+                  <div className="text-ink">
                     Existing: <code>{String(pendingConflict.conflict.existing_value)}</code> (
                     {formatAnswerSourceLabel(pendingConflict.conflict.existing_provenance)}) vs New:{" "}
                     <code>{String(pendingConflict.conflict.proposed_value)}</code> (
@@ -983,7 +1304,7 @@ export function ClarificationPanel({
                       type="button"
                       disabled={submitting}
                       onClick={() => executeAnswerSubmission(pendingConflict.retryPayload)}
-                      className="rounded bg-orange-700 px-2.5 py-1 font-medium text-white"
+                      className="rounded-full bg-ink px-4 py-1.5 font-semibold text-white"
                     >
                       Replace with New Answer
                     </button>
@@ -993,7 +1314,7 @@ export function ClarificationPanel({
                         setPendingConflict(null);
                         setPanelStatus("Kept existing supported value without overwriting.");
                       }}
-                      className="rounded border border-slate-300 bg-white px-2.5 py-1"
+                      className="rounded-full bg-surface border border-surface-dim px-4 py-1.5 font-semibold text-ink"
                     >
                       Keep Existing Value
                     </button>
@@ -1003,69 +1324,64 @@ export function ClarificationPanel({
             </>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-indigo-200 pt-2 text-xs">
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={historyFields.length === 0 || submitting}
-                onClick={handleReviewPreviousQuestion}
-                className="rounded border border-slate-300 bg-white px-2.5 py-1 disabled:opacity-50"
-              >
-                Previous Question
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleSkipCurrentQuestion}
-                className="rounded border border-slate-300 bg-white px-2.5 py-1"
-              >
-                Skip Question
-              </button>
-            </div>
-            <span className="text-[11px] text-slate-500">
-              One question at a time &middot; Stop anytime to confirm with current details.
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-surface-low pt-3 text-xs">
+            <button
+              type="button"
+              disabled={historyFields.length === 0 || submitting}
+              onClick={handleReviewPreviousQuestion}
+              className="min-h-[38px] rounded-full bg-surface-low hover:bg-surface-container px-4 py-1.5 font-semibold text-ink disabled:opacity-40"
+            >
+              &larr; Previous Question
+            </button>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => handleSkipCurrentQuestion(false)}
+              className="min-h-[38px] rounded-full bg-lilac-tint/70 hover:bg-lilac-tint px-4 py-1.5 font-semibold text-violet-label"
+            >
+              Skip for now
+            </button>
           </div>
-        </div>
+        </LilacCard>
       )}
 
-      {/* Completion & Clarification Summary (always helpful when stopped, confirmed, or done) */}
+      {/* Completion & Clarification Summary */}
       {plan && (!wizardOpen || !activeQuestion || !isDraft) && (
-        <div
-          data-testid="clarification-summary"
-          className="rounded border border-slate-200 bg-slate-50 p-3 space-y-2.5 text-xs"
-        >
-          <div className="font-semibold text-slate-900">
+        <LilacCard testId="clarification-summary" className="space-y-4">
+          <div className="font-bold text-ink text-base">
             {totalRemaining === 0
               ? "Clarification Complete — Review Summary Before Confirmation"
               : "Clarification Paused / Summary"}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-            <div className="rounded border border-emerald-200 bg-white p-2 space-y-1">
-              <div className="font-semibold text-emerald-900">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div className="rounded-2xl border border-success-mint bg-success-fill/40 p-3.5 space-y-1.5">
+              <div className="font-bold text-success-ink">
                 Complete Fields ({plan.completed_fields.length})
               </div>
               {plan.completed_fields.length === 0 ? (
-                <div className="text-slate-500">None populated yet.</div>
+                <div className="text-ink-muted">None populated yet.</div>
               ) : (
-                <ul className="space-y-1">
+                <ul className="space-y-1.5">
                   {plan.completed_fields.map((item) => (
-                    <li key={item.field} className="border-b border-slate-100 pb-1 last:border-0">
+                    <li
+                      key={item.field}
+                      className="border-b border-success-mint/40 pb-1.5 last:border-0"
+                    >
                       <div className="flex justify-between gap-1">
-                        <span className="font-medium">{item.label}:</span>
+                        <span className="font-semibold text-ink">{item.label}:</span>
                         {isDraft && (
                           <button
                             type="button"
                             onClick={() => handleRevisitField(item.field)}
-                            className="text-indigo-700 underline text-[11px]"
+                            className="text-violet-deep font-semibold underline text-[11px]"
                           >
                             Review
                           </button>
                         )}
                       </div>
-                      <div className="text-slate-900 break-words">{String(item.value)}</div>
-                      <div className="text-[10px] text-slate-500">
+                      <div className="text-ink break-words">{String(item.value)}</div>
+                      <div className="text-[10px] text-ink-muted">
                         {formatAnswerSourceLabel(item.provenance)}
                       </div>
                     </li>
@@ -1074,22 +1390,22 @@ export function ClarificationPanel({
               )}
             </div>
 
-            <div className="rounded border border-amber-200 bg-white p-2 space-y-1">
-              <div className="font-semibold text-amber-900">
+            <div className="rounded-2xl border border-lilac-ring/60 bg-lilac-tint/35 p-3.5 space-y-1.5">
+              <div className="font-bold text-violet-label">
                 Skipped Questions ({plan.skipped_questions.length})
               </div>
               {plan.skipped_questions.length === 0 ? (
-                <div className="text-slate-500">No skipped questions.</div>
+                <div className="text-ink-muted">No skipped questions.</div>
               ) : (
-                <ul className="space-y-1">
+                <ul className="space-y-1.5">
                   {plan.skipped_questions.map((q) => (
                     <li key={q.field} className="flex justify-between items-center gap-2">
-                      <span>{q.label}</span>
+                      <span className="text-ink">{q.label}</span>
                       {isDraft && (
                         <button
                           type="button"
                           onClick={() => handleRevisitField(q.field)}
-                          className="text-indigo-700 underline text-[11px]"
+                          className="text-violet-deep font-semibold underline text-[11px]"
                         >
                           Answer Now
                         </button>
@@ -1100,19 +1416,19 @@ export function ClarificationPanel({
               )}
             </div>
 
-            <div className="rounded border border-slate-200 bg-white p-2 space-y-1">
-              <div className="font-semibold text-slate-800">
+            <div className="rounded-2xl border border-surface-dim/70 bg-surface-low p-3.5 space-y-1.5">
+              <div className="font-bold text-ink">
                 Remaining Unknown / Optional ({plan.questions.length})
               </div>
               {plan.questions.length === 0 ? (
-                <div className="text-emerald-700">No remaining questions.</div>
+                <div className="text-success-ink font-medium">No remaining questions.</div>
               ) : (
-                <ul className="space-y-1">
+                <ul className="space-y-1.5">
                   {plan.questions.map((q) => (
                     <li key={q.field} className="flex justify-between items-center gap-2">
-                      <span>
+                      <span className="text-ink">
                         {q.label}{" "}
-                        <span className="text-[10px] text-slate-500">
+                        <span className="text-[10px] text-ink-muted">
                           ({q.optional ? "optional" : q.necessity})
                         </span>
                       </span>
@@ -1120,7 +1436,7 @@ export function ClarificationPanel({
                         <button
                           type="button"
                           onClick={() => handleRevisitField(q.field)}
-                          className="text-indigo-700 underline text-[11px]"
+                          className="text-violet-deep font-semibold underline text-[11px]"
                         >
                           Answer
                         </button>
@@ -1129,33 +1445,32 @@ export function ClarificationPanel({
                   ))}
                 </ul>
               )}
-              <div className="text-[10px] text-slate-500 pt-1">
-                Optional missing details never block worker confirmation below.
+              <div className="text-[10px] text-ink-muted pt-1">
+                Optional missing details never block worker confirmation.
               </div>
             </div>
           </div>
 
           {plan.unresolved_conflicts.length > 0 && (
-            <div className="rounded border border-orange-300 bg-orange-50 p-2 text-orange-950">
+            <NoticeBanner tone="warning">
               <strong>Unresolved Conflicts ({plan.unresolved_conflicts.length}):</strong>{" "}
-              {plan.unresolved_conflicts.map((c) => c.field).join(", ")} — review in the Conflict
-              panel below before confirming.
-            </div>
+              {plan.unresolved_conflicts.map((c) => c.field).join(", ")} &mdash; review in Case
+              Review before confirming.
+            </NoticeBanner>
           )}
 
           {isDraft && onProceedToReview && (
-            <div>
-              <button
-                type="button"
-                onClick={onProceedToReview}
-                className="rounded bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-xs font-medium text-white"
-              >
-                Review Final Summary &amp; Confirm Case Details
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={onProceedToReview}
+              className="w-full min-h-[48px] rounded-full bg-ink hover:bg-ink/90 px-5 py-2.5 text-sm font-semibold text-white inline-flex items-center justify-center gap-2"
+            >
+              <span>Review Final Summary &amp; Confirm Case Details</span>
+              <ArrowForwardIcon className="w-4 h-4" />
+            </button>
           )}
-        </div>
+        </LilacCard>
       )}
     </section>
   );
-}
+});
